@@ -1,7 +1,6 @@
-import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { deadlineCountdown, displayTitle, gradeWeightLabel } from '../../core/deadline';
+import { useMemo } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { displayTitle } from '../../core/deadline';
 import {
   addDays, formatTime, formatWeekdayDayMonthTime,
   isToday, isTomorrow, startOfDay, startOfWeek,
@@ -9,20 +8,17 @@ import {
 import { PrefKey } from '../../data/storage';
 import { useModel, useNow, usePrefJSON } from '../../state/hooks';
 import { useWeekModel } from '../../state/root';
-import {
-  BarButton, EmptyState, Icon, IconButton, Label, ListScroll, PrimaryButton, Row, Section, Sheet, Txt,
-} from '../../ui/components';
-import { deadlineKindIcon, deadlineTint } from '../../ui/meaning';
+import { Txt } from '../../ui/components';
+import { deadlineTint } from '../../ui/meaning';
 import { Radius, Space, useTheme } from '../../ui/theme';
 import { buildJournalEntries, JournalDeadlineEntry, StoredJournalItem } from '../journal/journalData';
 
-/** Deadlines for the selected week, with full lists and a detailed pop-out. */
+/** Deadlines for the selected week, displayed inline as a content-sized list. */
 export function DeadlinesWidget() {
   const theme = useTheme();
   const now = useNow();
   const week = useModel(useWeekModel());
   const [storedItems] = usePrefJSON<StoredJournalItem[]>(PrefKey.journalEntries, []);
-  const [thisWeekOpen, setThisWeekOpen] = useState(false);
 
   const allEntries = useMemo(
     () => buildJournalEntries(week.deadlines, storedItems),
@@ -49,9 +45,9 @@ export function DeadlinesWidget() {
     () =>
       allEntries.filter((e) => {
         const t = e.deadline.due.getTime();
-        return t >= weekWindow.start.getTime() && t < weekWindow.end.getTime();
+        return t >= weekWindow.start.getTime() && t < weekWindow.end.getTime() && !isToday(e.deadline.due, now) && !isTomorrow(e.deadline.due, now);
       }),
-    [allEntries, weekWindow],
+    [allEntries, weekWindow, now],
   );
 
   const moduleNameOf = (key: string) => (key === 'Personal' ? 'Personal' : week.moduleName(key));
@@ -109,17 +105,7 @@ export function DeadlinesWidget() {
             ) : null}
           </View>
 
-          {/* Section 3: This Week (clickable pop-out window) */}
-          <Pressable
-            onPress={() => setThisWeekOpen(true)}
-            accessibilityRole="button"
-            accessibilityLabel={`This week's deadlines (${week.weekLabel || 'This Week'}), click to open window`}
-            style={({ pressed }) => [
-              styles.sectionBox,
-              styles.thisWeekBox,
-              { backgroundColor: pressed ? theme.raised : 'transparent' },
-            ]}
-          >
+          <View style={[styles.sectionBox, styles.thisWeekBox]}>
             <View style={styles.sectionHeaderRow}>
               <View style={styles.thisWeekTitleRow}>
                 <Txt type="subheadline" style={styles.semibold}>This Week</Txt>
@@ -131,87 +117,16 @@ export function DeadlinesWidget() {
                 <Txt type="caption" color={thisWeekEntries.length > 0 ? theme.accent : theme.inkSecondary} style={styles.semibold}>
                   {thisWeekEntries.length === 0 ? 'None' : String(thisWeekEntries.length)}
                 </Txt>
-                <Icon name="forward" size={15} color={theme.inkTertiary} />
               </View>
             </View>
-          </Pressable>
+            <View style={styles.compactList}>
+              {thisWeekEntries.map((entry) => (
+                <CompactDeadlineItem key={entry.deadline.id} entry={entry} moduleName={moduleNameOf(entry.deadline.moduleKey)} timeText={formatTime(entry.deadline.due)} dateText={formatWeekdayDayMonthTime(entry.deadline.due)} />
+              ))}
+            </View>
+          </View>
         </View>
       </View>
-
-      {/* Pop-out Window 1: This Week's Deadlines */}
-      <Sheet
-        visible={thisWeekOpen}
-        title={week.weekLabel ? `Deadlines · ${week.weekLabel}` : "This Week's Deadlines"}
-        onClose={() => setThisWeekOpen(false)}
-        left={<IconButton icon="arrowLeft" label="Back" onPress={() => setThisWeekOpen(false)} />}
-        right={
-          <BarButton
-            title="Journal"
-            bold
-            onPress={() => {
-              setThisWeekOpen(false);
-              router.push('/journal');
-            }}
-          />
-        }
-      >
-        {thisWeekEntries.length === 0 ? (
-          <EmptyState
-            icon="clock"
-            title={`No deadlines in ${week.weekLabel || 'this week'}`}
-            message="Deadlines from your modules and tasks you add in Journal for this week will appear here."
-            action={
-              <PrimaryButton
-                title="Add in Journal"
-                onPress={() => {
-                  setThisWeekOpen(false);
-                  router.push('/journal');
-                }}
-              />
-            }
-          />
-        ) : (
-          <ListScroll>
-            <Section
-              header={`${thisWeekEntries.length} assigned for ${week.weekLabel || 'this week'}`}
-              footer="Exported from your Journal. Add or edit tasks in the Journal tab."
-            >
-              {thisWeekEntries.map((entry) => {
-                const { deadline, typeLabel, isManual } = entry;
-                const tint = deadlineTint(deadline.kind, theme);
-                const moduleName = moduleNameOf(deadline.moduleKey);
-                const worth = gradeWeightLabel(deadline.gradeWeight);
-                return (
-                  <Row key={deadline.id}>
-                    <View style={styles.modalRow}>
-                      <View style={styles.modalRowTop}>
-                        <Icon name={deadlineKindIcon(deadline.kind)} size={20} color={tint} />
-                        <View style={styles.modalRowText}>
-                          <Txt type="headline">{displayTitle(deadline)}</Txt>
-                          <Txt type="subheadline" color={theme.inkSecondary}>
-                            {moduleName} · {typeLabel} · {worth}
-                          </Txt>
-                          <Txt type="caption" color={theme.inkSecondary}>
-                            {formatWeekdayDayMonthTime(deadline.due)}
-                          </Txt>
-                        </View>
-                        <View style={styles.modalRowRight}>
-                          <Txt type="caption" color={theme.accent} style={styles.semibold}>
-                            {deadlineCountdown(deadline.due, now)}
-                          </Txt>
-                          {isManual ? (
-                            <Label icon="edit" text="Journal" type="caption2" color={theme.inkSecondary} />
-                          ) : null}
-                        </View>
-                      </View>
-                    </View>
-                  </Row>
-                );
-              })}
-            </Section>
-          </ListScroll>
-        )}
-      </Sheet>
 
     </ScrollView>
   );
@@ -221,10 +136,12 @@ function CompactDeadlineItem({
   entry,
   moduleName,
   timeText,
+  dateText,
 }: {
   entry: JournalDeadlineEntry;
   moduleName: string;
   timeText: string;
+  dateText?: string;
 }) {
   const theme = useTheme();
   const tint = deadlineTint(entry.deadline.kind, theme);
@@ -243,6 +160,7 @@ function CompactDeadlineItem({
         <Txt type="caption2" color={theme.inkSecondary} numberOfLines={2}>
           {moduleName} · {entry.typeLabel}
         </Txt>
+        {dateText ? <Txt type="caption2" color={theme.inkSecondary}>{dateText}</Txt> : null}
       </View>
     </View>
   );
@@ -318,22 +236,6 @@ const styles = StyleSheet.create({
   },
   compactTitle: {
     flex: 1,
-  },
-  modalRow: {
-    paddingVertical: 2,
-  },
-  modalRowTop: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: Space.m,
-  },
-  modalRowText: {
-    flex: 1,
-    gap: 2,
-  },
-  modalRowRight: {
-    alignItems: 'flex-end',
-    gap: 4,
   },
   semibold: { fontWeight: '600' },
   tabular: { fontVariant: ['tabular-nums'] },
