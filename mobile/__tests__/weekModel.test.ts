@@ -204,3 +204,19 @@ describe('Week model', () => {
     expect(source.calls).toHaveLength(3);
   });
 });
+
+describe('Campus labels', () => {
+  test.each([
+    [['SPC.D101'], "St Patrick's"],
+    [['AHC.A101'], 'All Hallows'],
+    [['GLA.CG86', 'SPD.D101', 'AHC.A101'], "All Hallows · Glasnevin · St Patrick's"],
+    [[], null],
+  ])('shows known campuses for %j', async (locations, expected) => {
+    jest.useFakeTimers({ now: at(2026, 9, 23, 8), doNotFake: ['setTimeout', 'setImmediate', 'nextTick', 'queueMicrotask'] });
+    const { model } = await setup([event('EEG1001[1]OC/L1/01', at(2026, 9, 23, 9), undefined, { locations })]);
+    const m = model();
+    await m.start();
+    await settle();
+    expect(m.campusName).toBe(expected);
+  });
+});

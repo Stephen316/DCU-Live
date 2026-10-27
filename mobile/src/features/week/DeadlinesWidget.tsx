@@ -2,10 +2,9 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { deadlineCountdown, displayTitle, gradeWeightLabel } from '../../core/deadline';
-import { WeekdayIndex } from '../../core/misc';
 import {
-  addDays, formatDayMonth, formatTime, formatWeekdayDayMonthTime, isSameDay,
-  isToday, isTomorrow, startOfDay, startOfWeek, weekdayName,
+  addDays, formatTime, formatWeekdayDayMonthTime,
+  isToday, isTomorrow, startOfDay, startOfWeek,
 } from '../../core/time';
 import { PrefKey } from '../../data/storage';
 import { useModel, useNow, usePrefJSON } from '../../state/hooks';
@@ -14,23 +13,16 @@ import {
   BarButton, EmptyState, Icon, IconButton, Label, ListScroll, PrimaryButton, Row, Section, Sheet, Txt,
 } from '../../ui/components';
 import { deadlineKindIcon, deadlineTint } from '../../ui/meaning';
-import { Radius, Space, useTheme } from '../../ui/theme';
+import { concentric, Radius, Space, useTheme } from '../../ui/theme';
 import { buildJournalEntries, JournalDeadlineEntry, StoredJournalItem } from '../journal/journalData';
-import { DayPage } from './DayPage';
 
-/**
- * The left-hand widget column on the desktop Timetable screen:
- * 1. **Deadlines** card (Today, Tomorrow, and clickable This Week pop-out Sheet window)
- * 2. **Today** card separated underneath it — clicking it opens a pop-out Sheet window
- *    with the mobile single-day view (`DayPage`) and `< Today >` day navigation integrated inside it.
- */
+/** Deadlines for the selected week, with full lists and a detailed pop-out. */
 export function DeadlinesWidget() {
   const theme = useTheme();
   const now = useNow();
   const week = useModel(useWeekModel());
   const [storedItems] = usePrefJSON<StoredJournalItem[]>(PrefKey.journalEntries, []);
   const [thisWeekOpen, setThisWeekOpen] = useState(false);
-  const [todayOpen, setTodayOpen] = useState(false);
 
   const allEntries = useMemo(
     () => buildJournalEntries(week.deadlines, storedItems),
@@ -64,24 +56,6 @@ export function DeadlinesWidget() {
 
   const moduleNameOf = (key: string) => (key === 'Personal' ? 'Personal' : week.moduleName(key));
 
-  const activeDayDate = useMemo(() => {
-    const first = week.weeks[week.weekIndex]?.firstDay ?? week.weekStart ?? startOfWeek(now);
-    return addDays(startOfDay(first), week.dayIndex);
-  }, [week.weeks, week.weekIndex, week.weekStart, week.dayIndex, now]);
-
-  const activeDayEvents = useMemo(() => {
-    const byDay = week.eventsByDayForWeekIndex(week.weekIndex);
-    return byDay.find((d) => isSameDay(d.day, activeDayDate))?.events ?? [];
-  }, [week, activeDayDate]);
-
-  const stepDay = (delta: number) => {
-    const totalDays = Math.max(week.weeks.length * WeekdayIndex.daysPerWeek, WeekdayIndex.daysPerWeek);
-    const flat = WeekdayIndex.flat(week.weekIndex, week.dayIndex);
-    const nextFlat = Math.min(Math.max(flat + delta, 0), totalDays - 1);
-    const { week: nextWeek, day: nextDay } = WeekdayIndex.split(nextFlat);
-    week.setDay(nextWeek, nextDay);
-  };
-
   return (
     <ScrollView
       style={styles.railScroll}
@@ -90,18 +64,6 @@ export function DeadlinesWidget() {
     >
       {/* CARD 1: Deadlines (Today, Tomorrow, This Week) */}
       <View style={styles.group}>
-        <View style={styles.groupHeader}>
-          <Txt type="footnote" color={theme.inkSecondary} style={styles.semibold}>DEADLINES</Txt>
-          <Pressable
-            onPress={() => router.push('/journal')}
-            accessibilityRole="button"
-            accessibilityLabel="Manage deadlines in Journal"
-            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-          >
-            <Txt type="footnote" color={theme.accent} style={styles.semibold}>Journal</Txt>
-          </Pressable>
-        </View>
-
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.separator }]}>
           {/* Section 1: Today */}
           <View style={[styles.sectionBox, { borderBottomColor: theme.separator }]}>
@@ -173,36 +135,13 @@ export function DeadlinesWidget() {
               </View>
             </View>
           </Pressable>
-        </View>
-      </View>
-
-      {/* CARD 2 (Under Deadlines, clearly separated): Today — opens the Today pop-out window */}
-      <View style={styles.group}>
-        <View style={styles.groupHeader}>
-          <Txt type="footnote" color={theme.inkSecondary} style={styles.semibold}>SCHEDULE</Txt>
-        </View>
-        <Pressable
-          onPress={() => setTodayOpen(true)}
-          accessibilityRole="button"
-          accessibilityLabel="Open Today window"
-          style={({ pressed }) => [
-            styles.card,
-            styles.todayCard,
-            {
-              backgroundColor: pressed ? theme.raised : theme.surface,
-              borderColor: theme.separator,
-            },
-          ]}
-        >
-          <View style={styles.todayCardText}>
-            <Txt type="headline" style={styles.semibold}>Today</Txt>
-            <Txt type="caption" color={theme.inkSecondary}>
-              {weekdayName(activeDayDate)}, {formatDayMonth(activeDayDate)} · {activeDayEvents.length}{' '}
-              {activeDayEvents.length === 1 ? 'class' : 'classes'}
-            </Txt>
+          <View style={styles.sectionBox}>
+            {thisWeekEntries.filter((entry) => !isToday(entry.deadline.due, now) && !isTomorrow(entry.deadline.due, now)).map((entry) => (
+              <CompactDeadlineItem key={entry.deadline.id} entry={entry} moduleName={moduleNameOf(entry.deadline.moduleKey)} timeText={formatTime(entry.deadline.due)} dateText={formatWeekdayDayMonthTime(entry.deadline.due)} />
+            ))}
+            {thisWeekEntries.length === 0 ? <Txt type="footnote" color={theme.inkSecondary}>No deadlines this week</Txt> : null}
           </View>
-          <Icon name="forward" size={18} color={theme.inkTertiary} />
-        </Pressable>
+        </View>
       </View>
 
       {/* Pop-out Window 1: This Week's Deadlines */}
@@ -280,37 +219,6 @@ export function DeadlinesWidget() {
         )}
       </Sheet>
 
-      {/* Pop-out Window 2: Today (with < Today > navigation integrated inside the window) */}
-      <Sheet
-        visible={todayOpen}
-        title="Today"
-        onClose={() => setTodayOpen(false)}
-        left={<IconButton icon="arrowLeft" label="Back" onPress={() => setTodayOpen(false)} />}
-        right={
-          <View style={styles.dayControls}>
-            <IconButton icon="back" size={20} label="Previous day" onPress={() => stepDay(-1)} />
-            <BarButton title="Today" onPress={() => week.showCurrentWeek()} />
-            <IconButton icon="forward" size={20} label="Next day" onPress={() => stepDay(1)} />
-          </View>
-        }
-      >
-        <DayPage
-          day={activeDayDate}
-          events={activeDayEvents}
-          ghosts={[]}
-          editing={false}
-          now={now}
-          clashingIDs={week.clashingIDs}
-          highlight={(e) => week.highlight(e)}
-          dueAt={(e) => week.dueAt(e)}
-          isLoading={week.isLoading}
-          onSelect={(e) => {
-            setTodayOpen(false);
-            router.push({ pathname: '/class/[id]', params: { id: e.id } });
-          }}
-          onEdit={() => undefined}
-        />
-      </Sheet>
     </ScrollView>
   );
 }
@@ -319,10 +227,12 @@ function CompactDeadlineItem({
   entry,
   moduleName,
   timeText,
+  dateText,
 }: {
   entry: JournalDeadlineEntry;
   moduleName: string;
   timeText: string;
+  dateText?: string;
 }) {
   const theme = useTheme();
   const tint = deadlineTint(entry.deadline.kind, theme);
@@ -331,15 +241,15 @@ function CompactDeadlineItem({
       <View style={[styles.compactAccentBar, { backgroundColor: tint }]} />
       <View style={styles.compactBody}>
         <View style={styles.compactTopRow}>
-          <Txt type="footnote" numberOfLines={1} style={[styles.semibold, styles.compactTitle]}>
+          <Txt type="footnote" style={[styles.semibold, styles.compactTitle]}>
             {displayTitle(entry.deadline)}
           </Txt>
           <Txt type="caption2" color={theme.inkSecondary} style={styles.tabular}>
             {timeText}
           </Txt>
         </View>
-        <Txt type="caption2" color={theme.inkSecondary} numberOfLines={1}>
-          {moduleName} · {entry.typeLabel}
+        <Txt type="caption2" color={theme.inkSecondary}>
+          {moduleName} · {entry.typeLabel}{dateText ? ` · ${dateText}` : ''}
         </Txt>
       </View>
     </View>
@@ -349,19 +259,20 @@ function CompactDeadlineItem({
 const styles = StyleSheet.create({
   railScroll: { flex: 1 },
   railContent: {
-    padding: Space.l,
+    paddingHorizontal: Space.l,
+    paddingBottom: Space.l,
+    paddingTop: Space.l,
+    flexGrow: 1,
     gap: Space.xl,
   },
   group: {
-    gap: Space.xs,
-  },
-  groupHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: Space.xs,
+    gap: 0,
+    flexGrow: 1,
+    flexShrink: 0,
   },
   card: {
+    flexGrow: 1,
+    flexShrink: 0,
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: Radius.card,
     overflow: 'hidden',
@@ -397,7 +308,7 @@ const styles = StyleSheet.create({
   },
   compactItem: {
     flexDirection: 'row',
-    borderRadius: Radius.control,
+    borderRadius: concentric(Radius.card, Space.m),
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
@@ -418,22 +329,6 @@ const styles = StyleSheet.create({
   },
   compactTitle: {
     flex: 1,
-  },
-  todayCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: Space.m,
-    paddingVertical: Space.m,
-  },
-  todayCardText: {
-    flex: 1,
-    gap: 2,
-  },
-  dayControls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
   },
   modalRow: {
     paddingVertical: 2,

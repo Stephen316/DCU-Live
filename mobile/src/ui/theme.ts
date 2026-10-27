@@ -102,13 +102,6 @@ export const dark: Palette = {
 export const Space = { xxs: 2, xs: 4, s: 8, m: 12, l: 16, xl: 24, xxl: 32 } as const;
 
 /**
- * A block on the week grid has to stay a rectangle at 26pt tall, and a button is a thing
- * your thumb aims at. The rest are built from those and the padding inside each container,
- * so every corner curves round the same centre as the control in it (see `concentric`).
- */
-const CONTROL = 8;
-
-/**
  * How far a card's contents sit in from its edges: far enough that a line of text or a chip
  * clears the corner's curve rather than running into it. On the 4-point scale.
  */
@@ -116,24 +109,15 @@ export const CardInset = { x: 20, y: 14 } as const;
 
 export const Radius = {
   block: 4,
-  control: CONTROL,
-  /** A grouped card, its controls `CardInset.x` in from its edge. */
-  card: CONTROL + CardInset.x,
-  /** A dialog or a tray on a square screen, its buttons `Space.xl` in. */
-  dialog: CONTROL + Space.xl,
-  /** A sheet in a desktop window, its cards `Space.l` in. */
-  panel: CONTROL + CardInset.x + Space.l,
+  control: 6,
+  card: 10,
+  dialog: 12,
+  panel: 14,
 } as const;
 
-/**
- * Corner concentricity: a rounded shape inside another, `inset` in from its edge, curves
- * around the same centre when its radius is the outer one's less the inset. Below zero the
- * two can't share a centre — the gap is wider than the curve — and the inner shape keeps its
- * own radius instead.
- */
-export function concentric(outer: number, inset: number, fallback: number = Radius.control): number {
-  const r = outer - inset;
-  return r > 0 ? r : fallback;
+/** Nested corners share a centre; an inset beyond the outer curve becomes square. */
+export function concentric(outer: number, inset: number): number {
+  return Math.max(0, outer - inset);
 }
 
 /**
@@ -206,4 +190,10 @@ export function moduleTint(palette: Palette, key: string): string {
 export function withAlpha(hex: string, alpha: number): string {
   const a = Math.round(Math.min(Math.max(alpha, 0), 1) * 255).toString(16).padStart(2, '0');
   return `${hex}${a}`;
+}
+
+/** An opaque tint over a base colour, so gridlines cannot bleed through class blocks. */
+export function blend(base: string, tint: string, alpha: number): string {
+  const a = Math.min(1, Math.max(0, alpha));
+  return '#' + [1, 3, 5].map((i) => Math.round(parseInt(base.slice(i, i + 2), 16) * (1 - a) + parseInt(tint.slice(i, i + 2), 16) * a).toString(16).padStart(2, '0')).join('');
 }

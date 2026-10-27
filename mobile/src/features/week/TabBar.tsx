@@ -165,6 +165,7 @@ export function TabBar({ state, descriptors, navigation, insets }: TabBarProps) 
     const onIndexTab = currentRouteKey === indexRoute?.key;
 
     const utilities: UtilityItem[] = [
+      { key: 'util-account', label: 'Account', icon: 'account', onPress: () => setSheet('account') },
       {
         key: 'util-edit',
         label: editing ? 'Done editing' : 'Edit timetable',
@@ -175,7 +176,6 @@ export function TabBar({ state, descriptors, navigation, insets }: TabBarProps) 
           setEditing(!editing);
         },
       },
-      { key: 'util-account', label: 'Account', icon: 'account', onPress: () => setSheet('account') },
       { key: 'util-alerts', label: 'Notifications', icon: 'bell', onPress: () => setSheet('alerts') },
       { key: 'util-export', label: 'Export to Calendar', icon: 'export', onPress: () => setSheet('export') },
       { key: 'util-signout', label: 'Sign out', icon: 'signOut', onPress: signOut },

@@ -8,7 +8,7 @@ import { compactTitleOf, isOnline, TimetableEvent, titleOf } from '../../core/ti
 import { DeadlineMark, Hatch, Icon, Txt, useWide } from '../../ui/components';
 import { MacShell } from '../../data/macShell';
 import { highlightIcon, highlightTint } from '../../ui/meaning';
-import { concentric, moduleTint, Radius, Space, useTheme, withAlpha } from '../../ui/theme';
+import { concentric, moduleTint, Radius, Space, useTheme, withAlpha, blend } from '../../ui/theme';
 import { DayEvents } from './WeekModel';
 import { usePagerDrag } from './Pager';
 import { EditKind } from './editing';
@@ -37,8 +37,8 @@ const DESKTOP_SCALE: GridScale = {
   hourHeight: 88,
   gutter: 64,
   nowDot: 9,
-  lineHeight: 20,
-  blockInset: 12,
+  lineHeight: 15,
+  blockInset: 6,
   desktop: true,
 };
 
@@ -67,7 +67,7 @@ export function WeekGridView({
   const [inMacApp] = React.useState(() => MacShell.isPresent());
   const wide = useWide();
   const onDesktop = inMacApp || wide;
-  const scale = onDesktop ? DESKTOP_SCALE : PHONE_SCALE;
+  const [availableHeight, setAvailableHeight] = React.useState(0);
   const shownDays = editing ? [...eventsByDay, ...ghostsByDay] : eventsByDay;
   const ghostIDs = new Set(editing ? ghostsByDay.flatMap((d) => d.events.map((e) => e.id)) : []);
   // The tutorial has the student open the week's first class from here; a desktop window's also
@@ -98,6 +98,8 @@ export function WeekGridView({
       : Math.max(22, ...all.map((e) => (e.end.getMinutes() > 0 ? e.end.getHours() + 1 : e.end.getHours())), low + 1);
     return range(low, high);
   })();
+  // Leave the weekday heading and frame visible, then fit every hour into the window.
+  const scale = onDesktop ? { ...DESKTOP_SCALE, hourHeight: availableHeight > 0 ? Math.max(20, (availableHeight - 56 - 2) / hours.length) : 40 } : PHONE_SCALE;
   const gridHeight = hours.length * scale.hourHeight;
 
   const offsetY = (date: Date) => ((date.getHours() - hours[0]) * 60 + date.getMinutes()) / 60 * scale.hourHeight;
@@ -105,6 +107,7 @@ export function WeekGridView({
   return (
     <View style={[styles.fill, { backgroundColor: theme.canvas }, onDesktop && styles.desktopOuter]}>
       <View
+        onLayout={(e) => setAvailableHeight(e.nativeEvent.layout.height)}
         ref={gridTarget}
         collapsable={false}
         style={[
@@ -334,7 +337,7 @@ function Block({
   // Settled as not running: greyed out, its module colour gone, so it reads as not there.
   const cancelled = highlight?.kind === 'cancelled';
   const width = dayWidth / item.columnCount;
-  const height = Math.max(scale.desktop ? 36 : 26, (event.end.getTime() - event.start.getTime()) / 3_600_000 * scale.hourHeight);
+  const height = Math.max(scale.desktop ? 20 : 26, (event.end.getTime() - event.start.getTime()) / 3_600_000 * scale.hourHeight);
   const tint = cancelled ? theme.inkTertiary : moduleTint(theme, event.activity.moduleCode ?? titleOf(event));
   // A highlight outranks a clash outline: not running, or a deadline today, matters more
   // than an overlap the student has already seen. On desktop, every block gets a subtle module
@@ -352,7 +355,7 @@ function Block({
   // The title wraps into whatever height the class has; the room takes the last line only
   // when that still leaves the title two.
   const lines = Math.max(1, Math.floor((height - scale.blockInset) / scale.lineHeight));
-  const showsRoom = room !== null && lines >= 3;
+  const showsRoom = room !== null && lines >= 3 && (!scale.desktop || width >= 100);
   const titleLines = showsRoom ? lines - 1 : lines;
   const blockRadius = scale.desktop ? Radius.control : Radius.block;
   const inset = scale.desktop ? 2 : 1;
@@ -382,7 +385,7 @@ function Block({
           height: height - inset * 2,
           borderRadius: blockRadius,
           // A ghost is only an outline: there, but not yet the student's.
-          backgroundColor: withAlpha(tint, ghost ? 0.05 : cancelled ? 0.1 : 0.18),
+          backgroundColor: blend(theme.canvas, tint, ghost ? 0.05 : cancelled ? 0.1 : 0.18),
           borderColor: ghost ? withAlpha(tint, 0.7) : border,
           borderWidth: highlight && !cancelled ? 2 : scale.desktop ? 1 : 1.5,
           borderStyle: ghost ? 'dashed' : 'solid',
@@ -393,11 +396,11 @@ function Block({
       {isOnline(event) ? <Hatch color={withAlpha(theme.tint.online, 0.28)} spacing={7} origin={{ x: item.column * width + inset, y: top + inset }} /> : null}
       {ghost ? null : <View style={[styles.bar, scale.desktop && styles.barDesktop, { backgroundColor: tint }]} />}
       <View style={[styles.blockText, scale.desktop && styles.blockTextDesktop, (ghost || cancelled) && styles.faded]}>
-        <Txt type={scale.desktop ? 'callout' : 'caption2'} numberOfLines={titleLines} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.bold} maxFontSizeMultiplier={1.4}>
+        <Txt type={scale.desktop && width >= 100 ? 'footnote' : 'caption2'} numberOfLines={titleLines} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.bold} maxFontSizeMultiplier={1.4}>
           {compactTitleOf(event)}
         </Txt>
         {showsRoom ? (
-          <Txt type={scale.desktop ? 'subheadline' : 'caption2'} numberOfLines={1} color={theme.inkSecondary} maxFontSizeMultiplier={1.4}>{room}</Txt>
+          <Txt type="caption2" numberOfLines={1} color={theme.inkSecondary} maxFontSizeMultiplier={1.4}>{room}</Txt>
         ) : null}
       </View>
       {edit ? (
@@ -443,22 +446,22 @@ const styles = StyleSheet.create({
   desktopOuter: { padding: Space.l },
   desktopFrame: { borderWidth: 1, borderRadius: Radius.card, overflow: 'hidden' },
   header: { flexDirection: 'row', paddingVertical: 6 },
-  headerDesktop: { paddingVertical: 0 },
+  headerDesktop: { paddingVertical: 0, height: 56, flexShrink: 0 },
   dayHead: { alignItems: 'center', gap: 1 },
   dayHeadDesktop: { paddingVertical: 10, gap: 2 },
   bold: { fontWeight: '700' },
   semibold: { fontWeight: '600' },
   gridScroll: { paddingTop: Space.s, paddingBottom: 64 },
-  gridScrollDesktop: { paddingTop: 0, paddingBottom: Space.xl },
+  gridScrollDesktop: { paddingTop: 0, paddingBottom: 0 },
   gridRow: { flexDirection: 'row' },
   // Placed like the hour lines, centred on its own line on phone, or tucked below the hour line on desktop.
   hourLabel: { position: 'absolute', left: 0, right: 0, textAlign: 'right', paddingRight: Space.xs },
   hourLabelDesktop: { paddingRight: Space.s },
-  block: { position: 'absolute', overflow: 'hidden', flexDirection: 'row' },
+  block: { zIndex: 1, position: 'absolute', overflow: 'hidden', flexDirection: 'row' },
   bar: { width: 2.5 },
   barDesktop: { width: 4 },
   blockText: { flex: 1, paddingHorizontal: 3, paddingVertical: 2 },
-  blockTextDesktop: { paddingHorizontal: 8, paddingVertical: 5, gap: 2 },
+  blockTextDesktop: { paddingHorizontal: 4, paddingVertical: 2, gap: 1 },
   corner: { position: 'absolute', top: 1, right: 1 },
   cornerDesktop: { top: 4, right: 4 },
   faded: { opacity: 0.5 },

@@ -10,9 +10,9 @@ import { listenForAlertTaps } from '../../data/notifications';
 import { PrefKey } from '../../data/storage';
 import { useAppEvent, useModel, useNow, usePrefBool } from '../../state/hooks';
 import { useRoot, useWeekModel } from '../../state/root';
-import { BarButton, EmptyState, Icon, IconButton, Label, PrimaryButton, Spinner, SheetAction, Txt, useWide } from '../../ui/components';
+import { BarButton, EmptyState, IconButton, Label, PrimaryButton, Spinner, SheetAction, Txt, useWide } from '../../ui/components';
 import { DropdownMenu } from '../../ui/DropdownMenu';
-import { Radius, Space, useTheme } from '../../ui/theme';
+import { Space, useTheme } from '../../ui/theme';
 import { AccountSheet } from '../account/AccountSheet';
 import { useTutorial, useTutorialTarget } from '../tutorial/Tutorial';
 import { NotificationsSheet } from '../alerts/NotificationsSheet';
@@ -186,43 +186,24 @@ export function TimetableScreen() {
       >
         {onDesktop ? (
           <>
-            <View style={styles.desktopHeaderLeft} accessible accessibilityRole="header">
-              <Txt type="title3" numberOfLines={1} style={styles.timetableName}>
-                {editing ? 'Edit timetable' : shell?.title ?? ''}
-              </Txt>
-              <View style={[styles.headerDivider, { backgroundColor: theme.separator }]} />
+            <View style={styles.desktopHeaderLeft}>
+              <Image source={require('../../../assets/splash-icon.png')} style={styles.dcuLogo} resizeMode="contain" accessibilityLabel="DCU Timetables" />
+              <View style={styles.courseDetails}>
+                <Txt type="headline" numberOfLines={1} style={styles.timetableName}>
+                  {editing ? 'Edit timetable' : shell?.title ?? ''}
+                </Txt>
+                {model.campusName && !editing ? <Label icon="place" text={model.campusName} type="caption" color={theme.inkSecondary} /> : null}
+              </View>
+            </View>
+            <View style={styles.desktopHeaderCenter}>
+              <IconButton icon="back" label="Previous week" disabled={model.weekIndex <= 0} onPress={() => weekPager.current?.turn(-1)} />
               <View ref={weekBadgeRef} collapsable={false}>
-                <Pressable
-                  onPress={() => setSheet('weeks')}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${model.weekLabel}, select week`}
-                  style={({ pressed }) => [
-                    styles.weekBadge,
-                    {
-                      backgroundColor: theme.raised,
-                      borderColor: theme.separator,
-                      opacity: pressed ? 0.75 : 1,
-                    },
-                  ]}
-                >
-                  <Txt type="subheadline" style={styles.semibold}>{model.weekLabel}</Txt>
-                  <Icon name="dropdown" size={14} color={theme.inkSecondary} />
+                <Pressable onPress={() => setSheet('weeks')} accessibilityRole="button" accessibilityLabel={`${model.weekLabel}, select week`} style={styles.weekBadge}>
+                  <Txt type="headline">{model.weekLabel}</Txt>
+                  <Txt type="caption" color={theme.inkSecondary}>{model.weeks[model.weekIndex] ? formatDayMonth(model.weeks[model.weekIndex].firstDay) : ''}</Txt>
                 </Pressable>
               </View>
-              {model.campusName && !editing ? (
-                <>
-                  <View style={[styles.headerDivider, { backgroundColor: theme.separator }]} />
-                  <Label icon="place" text={model.campusName} type="callout" color={theme.inkSecondary} style={styles.campusLabel} />
-                </>
-              ) : null}
-            </View>
-            <View style={styles.desktopHeaderCenter} pointerEvents="none">
-              <Image
-                source={require('../../../assets/splash-icon.png')}
-                style={styles.dcuLogo}
-                resizeMode="contain"
-                accessibilityLabel="DCU Timetables"
-              />
+              <IconButton icon="forward" label="Next week" disabled={model.weekIndex >= model.weeks.length - 1} onPress={() => weekPager.current?.turn(1)} />
             </View>
             <View style={styles.desktopHeaderRight}>
               {editing ? <BarButton title="Done" bold onPress={() => setEditing(false)} /> : null}
@@ -305,25 +286,15 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   desktopBody: { flexDirection: 'row' },
   // Reserved on the left of a desktop window for widgets alongside the week grid.
-  widgetRail: { width: '28%', minWidth: 300, maxWidth: 400, borderRightWidth: StyleSheet.hairlineWidth },
+  widgetRail: { width: '26%', minWidth: 260, maxWidth: 340, borderRightWidth: StyleSheet.hairlineWidth },
   bar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: Space.xs, paddingBottom: Space.xs, borderBottomWidth: StyleSheet.hairlineWidth },
   barDesktop: { paddingHorizontal: Space.l, paddingBottom: Space.s, justifyContent: 'space-between', gap: Space.m },
   desktopHeaderLeft: { flexDirection: 'row', alignItems: 'center', gap: Space.m, flex: 1 },
-  timetableName: { fontWeight: '600' },
-  headerDivider: { width: StyleSheet.hairlineWidth, height: 22 },
-  weekBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Space.xs,
-    paddingHorizontal: Space.m,
-    paddingVertical: 6,
-    borderRadius: Radius.control,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  semibold: { fontWeight: '600' },
-  campusLabel: { flex: 0 },
-  desktopHeaderCenter: { alignItems: 'center', justifyContent: 'center' },
-  dcuLogo: { width: 110, height: 40 },
+  timetableName: { fontWeight: '500', letterSpacing: 0 },
+  courseDetails: { flex: 1, gap: 2 },
+  weekBadge: { alignItems: 'center', minWidth: 100, paddingVertical: Space.xs },
+  desktopHeaderCenter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  dcuLogo: { width: 64, height: 40 },
   desktopHeaderRight: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: Space.xs },
   titleBlock: { flex: 1, alignItems: 'center' },
   subtitle: { flexDirection: 'row', alignItems: 'center', gap: Space.xs },

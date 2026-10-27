@@ -5,7 +5,7 @@ import {
   Text, TextProps, TextStyle, View, ViewStyle, useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CardInset, concentric, Desktop, MIN_TARGET, Radius, screenCorner, Space, Type, useTheme } from './theme';
+import { CardInset, concentric, Desktop, MIN_TARGET, Radius, Space, Type, useTheme } from './theme';
 
 // MARK: - Icons
 
@@ -300,7 +300,7 @@ const ButtonCorner = createContext<number>(Radius.control);
  * sheets have it; on a square screen, a dialog's, drawn round the controls inside.
  */
 function trayRadius(bottomInset: number): number {
-  return screenCorner(bottomInset) || Radius.dialog;
+  return bottomInset > 0 ? Radius.panel : Radius.dialog;
 }
 
 /** What sits `Space.xl` inside a tray — its buttons and lists — curving round the tray's corners. */
