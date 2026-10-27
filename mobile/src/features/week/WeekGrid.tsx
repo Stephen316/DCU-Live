@@ -213,16 +213,13 @@ function GridBody({
           <View
             style={[
               { width: scale.gutter, height: gridHeight },
-              scale.desktop && { backgroundColor: withAlpha(theme.surface, 0.5) },
+              scale.desktop && { backgroundColor: blend(theme.canvas, theme.surface, 0.5) },
             ]}
             importantForAccessibility="no-hide-descendants"
             accessibilityElementsHidden
           >
             {hours.map((hour) => (
               <View key={hour} style={{ position: 'absolute', left: 0, right: 0, top: (hour - hours[0]) * scale.hourHeight }}>
-                {scale.desktop ? (
-                  <View style={{ position: 'absolute', right: 0, top: 0, width: 6, height: lineThickness, backgroundColor: theme.separator }} />
-                ) : null}
                 <Txt
                   type={scale.desktop ? 'subheadline' : 'caption2'}
                   color={theme.inkSecondary}
@@ -248,7 +245,8 @@ function GridBody({
                     borderLeftColor: theme.separator,
                   }}
                 >
-                  {hours.map((hour) => (
+                  {/* The header already owns the top divider; draw it only once. */}
+                  {hours.filter((_, index) => !scale.desktop || index > 0).map((hour) => (
                     <View
                       key={hour}
                       pointerEvents="none"
