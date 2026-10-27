@@ -44,7 +44,7 @@ export const PreviewData = {
    */
   get today(): TimetableEvent[] {
     const next = new Date();
-    const clampedHour = Math.min(Math.max(next.getHours() + 1, 11), 17);
+    const clampedHour = Math.min(Math.max(next.getHours() + 1, 11), 14);
     next.setHours(clampedHour, 0, 0, 0);
     const e = PreviewData.event;
     return [

@@ -91,16 +91,16 @@ export function WeekGridView({
       const high = Math.max(...all.map((e) => (e.end.getMinutes() > 0 ? e.end.getHours() + 1 : e.end.getHours())), low + 1);
       return range(low, high);
     }
-    // Desktop: 8am–10pm, widened only if a class falls outside it.
+    // Desktop: 8am–6pm; only actual classes can extend the displayed range.
     const low = all.length === 0 ? 8 : Math.min(8, ...all.map((e) => e.start.getHours()));
     const high = all.length === 0
-      ? 22
-      : Math.max(22, ...all.map((e) => (e.end.getMinutes() > 0 ? e.end.getHours() + 1 : e.end.getHours())), low + 1);
+      ? 18
+      : Math.max(18, ...all.map((e) => (e.end.getMinutes() > 0 ? e.end.getHours() + 1 : e.end.getHours())), low + 1);
     return range(low, high);
   })();
   // Leave the weekday heading and frame visible, then fit every hour into the window.
-  const scale = onDesktop ? { ...DESKTOP_SCALE, hourHeight: availableHeight > 0 ? Math.max(20, (availableHeight - 56 - 2) / hours.length) : 40 } : PHONE_SCALE;
-  const gridHeight = hours.length * scale.hourHeight;
+  const scale = onDesktop ? { ...DESKTOP_SCALE, hourHeight: availableHeight > 0 ? Math.max(20, (availableHeight - 56 - 2 - 24) / (hours.length - 1)) : 40 } : PHONE_SCALE;
+  const gridHeight = onDesktop ? (hours.length - 1) * scale.hourHeight + 24 : hours.length * scale.hourHeight;
 
   const offsetY = (date: Date) => ((date.getHours() - hours[0]) * 60 + date.getMinutes()) / 60 * scale.hourHeight;
 

@@ -13,7 +13,7 @@ import {
   BarButton, EmptyState, Icon, IconButton, Label, ListScroll, PrimaryButton, Row, Section, Sheet, Txt,
 } from '../../ui/components';
 import { deadlineKindIcon, deadlineTint } from '../../ui/meaning';
-import { concentric, Radius, Space, useTheme } from '../../ui/theme';
+import { Radius, Space, useTheme } from '../../ui/theme';
 import { buildJournalEntries, JournalDeadlineEntry, StoredJournalItem } from '../journal/journalData';
 
 /** Deadlines for the selected week, with full lists and a detailed pop-out. */
@@ -135,12 +135,6 @@ export function DeadlinesWidget() {
               </View>
             </View>
           </Pressable>
-          <View style={styles.sectionBox}>
-            {thisWeekEntries.filter((entry) => !isToday(entry.deadline.due, now) && !isTomorrow(entry.deadline.due, now)).map((entry) => (
-              <CompactDeadlineItem key={entry.deadline.id} entry={entry} moduleName={moduleNameOf(entry.deadline.moduleKey)} timeText={formatTime(entry.deadline.due)} dateText={formatWeekdayDayMonthTime(entry.deadline.due)} />
-            ))}
-            {thisWeekEntries.length === 0 ? <Txt type="footnote" color={theme.inkSecondary}>No deadlines this week</Txt> : null}
-          </View>
         </View>
       </View>
 
@@ -227,12 +221,10 @@ function CompactDeadlineItem({
   entry,
   moduleName,
   timeText,
-  dateText,
 }: {
   entry: JournalDeadlineEntry;
   moduleName: string;
   timeText: string;
-  dateText?: string;
 }) {
   const theme = useTheme();
   const tint = deadlineTint(entry.deadline.kind, theme);
@@ -241,15 +233,15 @@ function CompactDeadlineItem({
       <View style={[styles.compactAccentBar, { backgroundColor: tint }]} />
       <View style={styles.compactBody}>
         <View style={styles.compactTopRow}>
-          <Txt type="footnote" style={[styles.semibold, styles.compactTitle]}>
+          <Txt type="footnote" style={[styles.semibold, styles.compactTitle]} numberOfLines={2}>
             {displayTitle(entry.deadline)}
           </Txt>
           <Txt type="caption2" color={theme.inkSecondary} style={styles.tabular}>
             {timeText}
           </Txt>
         </View>
-        <Txt type="caption2" color={theme.inkSecondary}>
-          {moduleName} · {entry.typeLabel}{dateText ? ` · ${dateText}` : ''}
+        <Txt type="caption2" color={theme.inkSecondary} numberOfLines={2}>
+          {moduleName} · {entry.typeLabel}
         </Txt>
       </View>
     </View>
@@ -262,16 +254,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: Space.l,
     paddingBottom: Space.l,
     paddingTop: Space.l,
-    flexGrow: 1,
     gap: Space.xl,
   },
   group: {
-    gap: 0,
-    flexGrow: 1,
+    gap: Space.xs,
     flexShrink: 0,
   },
   card: {
-    flexGrow: 1,
     flexShrink: 0,
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: Radius.card,
@@ -308,7 +297,7 @@ const styles = StyleSheet.create({
   },
   compactItem: {
     flexDirection: 'row',
-    borderRadius: concentric(Radius.card, Space.m),
+    borderRadius: Radius.control,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
