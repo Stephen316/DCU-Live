@@ -151,7 +151,12 @@ export function DeadlineCard({
             onPress={onOpen}
             accessibilityRole="button"
             accessibilityLabel={`${displayTitle(deadline)}, ${deadlineKindLabel(deadline.kind)}${graded ? `, graded, ${deadline.gradeWeight}%` : ''}, ${moduleName}, due ${formatComplete(deadline.due)}${disputed ? ', reported wrong' : ''}${completed ? ', completed' : ''}`}
-            style={({ pressed }) => [styles.body, pressed && styles.faded]}
+            style={({ pressed }) => [
+              styles.body,
+              // A mouse has room to spare: on web each card stands taller, not further apart.
+              Platform.OS === 'web' && styles.bodyWeb,
+              pressed && styles.faded,
+            ]}
           >
             <View style={styles.titleRow}>
               <Txt type="headline" numberOfLines={2} style={[styles.title, styles.shrink, ticked && styles.faded]}>{displayTitle(deadline)}</Txt>
@@ -196,6 +201,7 @@ const styles = StyleSheet.create({
   circleHit: { width: MIN_TARGET, height: MIN_TARGET },
   circle: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   body: { flex: 1, gap: Space.s, paddingVertical: Space.m + 2, paddingRight: Space.l },
+  bodyWeb: { paddingVertical: Space.xl },
   title: { fontWeight: '700' },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: Space.s },
   flag: { width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
