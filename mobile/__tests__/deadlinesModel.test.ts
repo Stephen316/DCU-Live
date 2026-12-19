@@ -10,6 +10,25 @@ import { at, event } from './helpers';
 const noSecrets = { get: async () => null, set: async () => {}, remove: async () => {} };
 const inDays = (n: number) => new Date(Date.now() + n * 86_400_000);
 
+test('an empty deadline list stays visible while a return visit checks for new work', async () => {
+  const services = await createServices({ kv: new MemoryKV(), secrets: noSecrets, env: {}, alerts: null });
+  const model = new DeadlinesModel(services);
+  expect(model.isInitialLoad).toBe(true);
+  const first = model.load(['CA116']);
+  expect(model.isInitialLoad).toBe(true);
+  await first;
+  expect(model.isEmpty).toBe(true);
+
+  const deadline = makeDeadline({ moduleKey: 'CA116', title: 'Quiz', due: inDays(2), submitterID: 'me' });
+  await services.deadlines.submit(deadline);
+  const refresh = model.reload();
+  expect(model.isLoading).toBe(true);
+  expect(model.isInitialLoad).toBe(false);
+  expect(model.isEmpty).toBe(true);
+  await refresh;
+  expect(model.total).toBe(1);
+});
+
 describe('Deadlines module filter', () => {
   async function loaded() {
     const services = await createServices({ kv: new MemoryKV(), secrets: noSecrets, env: {}, alerts: null });

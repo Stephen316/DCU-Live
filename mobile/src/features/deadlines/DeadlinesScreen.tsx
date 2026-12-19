@@ -132,7 +132,7 @@ export function DeadlinesScreen() {
     </>
   );
 
-  if (model.isEmpty && model.isLoading) {
+  if (modules.length > 0 && model.isInitialLoad) {
     return (
       <View style={[styles.fill, { backgroundColor: theme.canvas }]}>
         {header}

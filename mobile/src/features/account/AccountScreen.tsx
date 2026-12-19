@@ -16,17 +16,19 @@ export function AccountScreen() {
   const [tab, setTab] = useState<SettingsTab>('settings');
   useFocusEffect(useCallback(() => tutorial?.signal('accountShown'), [tutorial]));
 
+  const showAccount = tab === 'settings' || tab === 'account';
   return (
     <View style={[styles.fill, { backgroundColor: theme.canvas }]}>
       <ScreenHeader title="Account" />
       <SettingsLayout selected={tab} onSelect={setTab}>
-        {tab === 'settings' || tab === 'account' ? (
-          <AccountSheet visible inline section={tab} onClose={() => undefined} />
-        ) : tab === 'notifications' ? (
-          <NotificationsSheet visible inline onClose={() => setTab('settings')} />
-        ) : (
-          <ExportCalendarCard visible inline onClose={() => setTab('settings')} />
-        )}
+        {/* Keep profile and permission state between visits. Only the visible panel listens for changes. */}
+        <View style={showAccount ? styles.fill : styles.hidden}>
+          <AccountSheet visible={showAccount} inline section={tab === 'account' ? 'account' : 'settings'} onClose={() => undefined} />
+        </View>
+        <View style={tab === 'notifications' ? styles.fill : styles.hidden}>
+          <NotificationsSheet visible={tab === 'notifications'} inline onClose={() => setTab('settings')} />
+        </View>
+        {tab === 'export' ? <ExportCalendarCard visible inline onClose={() => setTab('settings')} /> : null}
       </SettingsLayout>
     </View>
   );
@@ -34,4 +36,5 @@ export function AccountScreen() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  hidden: { display: 'none' },
 });

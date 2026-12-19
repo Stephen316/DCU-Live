@@ -518,6 +518,18 @@ export class WeekModel extends Observable {
     void this.services.alerts.replaceAll(plan);
   }
 
+  /** Null means Export still needs weeks from the server. An empty year is ready. */
+  cachedRemainingEvents(now: Date = new Date()): TimetableEvent[] | null {
+    const today = startOfDay(now);
+    const ahead = this.weeks.filter((w) => addDays(w.firstDay, 7) > today);
+    if (ahead.some((w) => !this.rawByWeekNumber.has(w.number))) return null;
+    return this.eventsFrom(ahead, today);
+  }
+
+  private eventsFrom(weeks: TeachingWeek[], today: Date): TimetableEvent[] {
+    return weeks.flatMap((w) => this.eventsByWeekNumber.get(w.number) ?? []).filter((e) => e.start >= today);
+  }
+
   /**
    * Every class from today to the end of the year, as the timetable shows them, for Export
    * to Calendar. The weeks not yet loaded come in one request, with the course's other
@@ -540,7 +552,7 @@ export class WeekModel extends Observable {
       }
       this.applyFilter();
     }
-    return ahead.flatMap((w) => this.eventsByWeekNumber.get(w.number) ?? []).filter((e) => e.start >= today);
+    return this.eventsFrom(ahead, today);
   }
 
   private neighbours(index: number): TeachingWeek[] {
