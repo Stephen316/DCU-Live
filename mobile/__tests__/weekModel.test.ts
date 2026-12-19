@@ -197,9 +197,12 @@ describe('Week model', () => {
     await settle();
     expect(source.calls.sort()).toEqual([1, 2]);
 
+    expect(m.cachedRemainingEvents(at(2026, 9, 14))).toBeNull();
     expect((await m.remainingEvents(at(2026, 9, 14, 12))).map((e) => e.id)).toEqual(['today', 'lec', 'next']);
     expect(source.calls.sort()).toEqual([1, 2, 3]);
     // Already loaded: nothing fetched again, and the past is left out.
+    expect(m.cachedRemainingEvents(at(2026, 9, 24))?.map((e) => e.id)).toEqual(['next']);
+    expect(m.cachedRemainingEvents(at(2026, 10, 31))).toEqual([]);
     expect((await m.remainingEvents(at(2026, 9, 24))).map((e) => e.id)).toEqual(['next']);
     expect(source.calls).toHaveLength(3);
   });
