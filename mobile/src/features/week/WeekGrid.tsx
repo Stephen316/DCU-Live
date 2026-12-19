@@ -1,5 +1,6 @@
 import React, { ReactNode, Ref } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useTimetableWidth } from './useTimetableWidth';
 import { kindLabel, activitySummary } from '../../core/activityCode';
 import { ClassHighlight, Deadline, deadlineKindLabel, displayTitle, highlightReason } from '../../core/deadline';
 import { locationDisplay, parsedLocations } from '../../core/roomLocation';
@@ -142,7 +143,7 @@ export function TimeGrid({
   const theme = useTheme();
   const clearance = useTabBarClearance();
   const [onMac] = React.useState(() => MacShell.isPresent());
-  const [width, setWidth] = React.useState(0);
+  const { ref: grid, width, onLayout } = useTimetableWidth();
   const inner = Math.max(0, width - GUTTER - Space.s);
   const headWidth = Math.max(44, inner / Math.max(heads.length, 1));
   const columnWidth = Math.max(58, inner / Math.max(columns.length, 1));
@@ -151,7 +152,7 @@ export function TimeGrid({
   return (
     <View style={[styles.fill, { backgroundColor: theme.canvas }, styles.cardSides, onMac && styles.macSides]}>
       <View ref={cardRef} collapsable={false} style={[styles.card, { backgroundColor: theme.surface }, elevation(theme)]}>
-        <View style={styles.fill} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+        <View style={styles.fill} ref={grid} onLayout={onLayout}>
           <View ref={headRef} collapsable={false} style={styles.header}>
             <View style={{ width: GUTTER }} />
             {heads.map((day) => (

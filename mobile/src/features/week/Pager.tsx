@@ -1,5 +1,6 @@
 import { createContext, ReactNode, RefObject, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, LayoutChangeEvent, PanResponder, Platform, StyleSheet, View } from 'react-native';
+import { Animated, Easing, PanResponder, Platform, StyleSheet, View } from 'react-native';
+import { useTimetableWidth } from './useTimetableWidth';
 import { PagerDragState, PagerIndex } from '../../core/misc';
 
 /**
@@ -56,13 +57,12 @@ export function Pager({
   /** A drag starting and ending, for the tutorial to get its card out of the way. */
   onDragChange?: (dragging: boolean) => void;
 }) {
-  const [width, setWidth] = useState(0);
+  const { ref: clip, width, onLayout } = useTimetableWidth();
   const [drag] = useState(() => new Animated.Value(0));
   const [dragState] = useState(() => new PagerDragState());
   /** The latest props, for the gesture handlers, which outlive a render. */
   const live = useRef({ index, count, width, onIndexChange, swipe, locked, onDragChange });
   const committing = useRef(false);
-  const clip = useRef<View>(null);
 
   useLayoutEffect(() => {
     live.current = { index, count, width, onIndexChange, swipe, locked, onDragChange };
@@ -149,7 +149,7 @@ export function Pager({
   };
 
   return (
-    <View ref={clip} style={styles.clip} onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)} {...responder.panHandlers}>
+    <View ref={clip} style={styles.clip} onLayout={onLayout} {...responder.panHandlers}>
       {width > 0 ? (
         <PagerDragContext.Provider value={dragState}>
           <Animated.View
