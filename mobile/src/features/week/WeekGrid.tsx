@@ -184,7 +184,7 @@ export function TimeGrid({
           </ScrollView>
           {empty ? (
             <View pointerEvents="none" style={styles.emptyOver}>
-              <View style={[styles.emptyCard, { backgroundColor: theme.surface }]}>
+              <View style={styles.emptyCard}>
                 <Txt type="title3" style={styles.centred}>{empty.title}</Txt>
                 <Txt type="subheadline" color={theme.inkSecondary} style={styles.centred}>{empty.message}</Txt>
               </View>
