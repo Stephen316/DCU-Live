@@ -41,6 +41,14 @@ export class DeadlinesModel extends Observable {
    */
   justAdded: string | null = null;
 
+  /** A successful empty response is just as reusable as a populated list. */
+  private hasLoaded = false;
+
+  get isInitialLoad(): boolean {
+    // The first render precedes the focus effect that starts the request.
+    return !this.hasLoaded && this.isEmpty && (this.isLoading || !this.errorText);
+  }
+
   private modules: string[] = [];
   /**
    * Bumped by each load. The module list grows as the timetable's weeks arrive, so loads
@@ -133,13 +141,16 @@ export class DeadlinesModel extends Observable {
     const request = ++this.loadRequest;
     this.modules = modules;
     if (modules.length === 0) {
+      this.hasLoaded = false;
+      this.isLoading = false;
+      this.errorText = null;
       this.all = [];
       this.allPast = [];
       this.regroup();
       this.changed();
       return;
     }
-    if (this.all.length === 0 && known.length > 0) {
+    if (!this.hasLoaded && this.all.length === 0 && known.length > 0) {
       const wanted = new Set(modules);
       this.all = known.filter((d) => wanted.has(d.moduleKey));
       this.regroup();
@@ -154,6 +165,7 @@ export class DeadlinesModel extends Observable {
         this.services.deadlines.pastDeadlinesForModules(modules).catch(() => null),
       ]);
       if (request !== this.loadRequest) return;
+      this.hasLoaded = true;
       this.all = all;
       if (past) this.allPast = past;
       this.regroup();

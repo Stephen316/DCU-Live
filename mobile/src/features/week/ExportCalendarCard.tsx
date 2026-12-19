@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { CalendarEntry, CalendarExport } from '../../core/calendarExport';
 import { AlertSettings, ClassAlerts } from '../../core/classAlerts';
+import { TimetableEvent } from '../../core/timetableEvent';
 import { openCalendarFile } from '../../data/calendarFile';
 import { GoogleCalendar, GoogleSignInCancelled } from '../../data/googleCalendar';
 import { errorMessage } from '../../data/rest';
@@ -38,18 +39,21 @@ export function ExportCalendarCard({ visible, onClose, inline = false }: { visib
   const { googleCalendar: google } = useServices();
   const [saved] = usePrefJSON<unknown>(PrefKey.classAlerts, null);
   const alerts = ClassAlerts.settings(saved);
-  const [result, setResult] = useState<Export>({ state: 'loading' });
+  const [result, setResult] = useState<Export>(() => {
+    const cached = inline && visible ? week.cachedRemainingEvents() : null;
+    return cached ? prepareExport(cached, alerts) : { state: 'loading' };
+  });
   const [attempt, setAttempt] = useState(0);
-  const [googleLoad, setGoogleLoad] = useState<GoogleLoad>('loading');
+  const [googleLoad, setGoogleLoad] = useState<GoogleLoad>(google?.ready ? 'ready' : 'loading');
   /** Bumped on closing, so a Google add still running then can't write into the next opening. */
   const opening = useRef(0);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || result.state !== 'loading') return;
     let current = true;
     week.remainingEvents()
       .then((events) => {
-        if (current) setResult({ state: 'ready', entries: CalendarExport.entries(events, alerts), ics: CalendarExport.ics(events, alerts, new Date()) });
+        if (current) setResult(prepareExport(events, alerts));
       })
       .catch((error) => {
         if (current) setResult({ state: 'failed', message: errorMessage(error, "Couldn't load the rest of the year.") });
@@ -59,7 +63,7 @@ export function ExportCalendarCard({ visible, onClose, inline = false }: { visib
     };
     // `alerts` is read fresh on each opening; a change while the card is up can wait.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, attempt, week]);
+  }, [visible, attempt, week, result.state]);
 
   const prepareGoogle = () => google?.prepare().then(() => setGoogleLoad('ready'), () => setGoogleLoad('failed'));
   useEffect(() => {
@@ -195,6 +199,10 @@ function ExportChoices({ count, googleLoad, onFile, onGoogle }: {
       <SecondaryButton title={googleTitle} disabled={count === 0 || googleBusy} onPress={onGoogle} />
     </>
   );
+}
+
+function prepareExport(events: TimetableEvent[], alerts: AlertSettings): Export {
+  return { state: 'ready', entries: CalendarExport.entries(events, alerts), ics: CalendarExport.ics(events, alerts, new Date()) };
 }
 
 /** "each with an alert 15 minutes before", as Notifications has it set. */
