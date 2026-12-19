@@ -10,7 +10,7 @@ import { compactTitleOf, isOnline, shortTitleOf, staffText, TimetableEvent, titl
 import { DeadlineMark, Hatch, Icon, IconName, Txt } from '../../ui/components';
 import { MacShell } from '../../data/macShell';
 import { highlightIcon, highlightTint } from '../../ui/meaning';
-import { useTabBarClearance, useWeekFirst } from '../../ui/floatingBar';
+import { FloatingBar, useDesktopRail, useTabBarClearance, useWeekFirst } from '../../ui/floatingBar';
 import { concentric, elevation, moduleTint, Radius, Space, useTheme, withAlpha } from '../../ui/theme';
 import { DayEvents } from './WeekModel';
 import { usePagerDrag } from './Pager';
@@ -142,6 +142,9 @@ export function TimeGrid({
 }) {
   const theme = useTheme();
   const clearance = useTabBarClearance();
+  const rail = useDesktopRail();
+  // Keep the rounded bottom edge in the light end of the tab bar's fade.
+  const bottomInset = rail ? clearance : clearance - FloatingBar.fade / 4;
   const [onMac] = React.useState(() => MacShell.isPresent());
   const { ref: grid, width, onLayout } = useTimetableWidth();
   const inner = Math.max(0, width - GUTTER - Space.s);
@@ -150,7 +153,7 @@ export function TimeGrid({
   const gridHeight = (hours.length - 1) * hourHeight;
 
   return (
-    <View style={[styles.fill, { backgroundColor: theme.canvas }, styles.cardSides, onMac && styles.macSides]}>
+    <View style={[styles.fill, { backgroundColor: theme.canvas, paddingBottom: bottomInset }, styles.cardSides, onMac && styles.macSides]}>
       <View ref={cardRef} collapsable={false} style={[styles.card, { backgroundColor: theme.surface }, elevation(theme)]}>
         <View style={styles.fill} ref={grid} onLayout={onLayout}>
           <View ref={headRef} collapsable={false} style={styles.header}>
@@ -160,7 +163,7 @@ export function TimeGrid({
             ))}
           </View>
           {/* Runs from the first hour to the last and no further; pulled past either, it rubber-bands back. */}
-          <ScrollView contentContainerStyle={[styles.gridScroll, { paddingBottom: clearance }]} showsVerticalScrollIndicator={false}>
+          <ScrollView contentContainerStyle={styles.gridScroll} showsVerticalScrollIndicator={false}>
             <View style={styles.gridRow}>
               <View style={{ width: GUTTER, height: gridHeight }} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
                 {hours.map((hour) => (
@@ -507,7 +510,7 @@ const styles = StyleSheet.create({
   // Over the hours, clear of the weekday names.
   emptyOver: { position: 'absolute', left: 0, right: 0, bottom: 0, top: 56, alignItems: 'center', justifyContent: 'center', padding: Space.xl },
   emptyCard: { alignItems: 'center', gap: Space.xs, paddingHorizontal: Space.l, paddingVertical: Space.m, borderRadius: Radius.control },
-  gridScroll: { paddingTop: Space.m },
+  gridScroll: { paddingVertical: Space.m },
   gridRow: { flexDirection: 'row' },
   // Placed like the hour lines, centred on its own line, so nothing accumulates down the column.
   hourLabel: { position: 'absolute', left: 0, right: 0, textAlign: 'right', paddingRight: Space.s },
