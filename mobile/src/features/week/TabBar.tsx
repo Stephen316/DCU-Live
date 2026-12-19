@@ -70,7 +70,7 @@ function RailTabBar(props: TabBarProps) {
     <View style={styles.rail} pointerEvents="box-none">
       <View style={[styles.railPill, { backgroundColor: theme.surface }, elevation(theme, 'float')]} accessibilityRole="tablist">
         <Animated.View pointerEvents="none" style={[styles.railIndicator, { transform: [{ translateY: offset }] }]}>
-          <View style={[styles.halo, { backgroundColor: haloColor(theme) }]}>
+          <View style={styles.selectionFrame}>
             <View style={[styles.disc, { backgroundColor: theme.accent }]} />
           </View>
         </Animated.View>
@@ -92,7 +92,7 @@ function RailTabBar(props: TabBarProps) {
               accessibilityState={{ selected: isSelected }}
               style={({ pressed }) => [styles.railTab, { opacity: pressed && !isSelected ? 0.5 : 1 }]}
             >
-              {!isSelected && isHovered ? <View pointerEvents="none" style={[styles.railHover, { backgroundColor: haloColor(theme) }]} /> : null}
+              {!isSelected && isHovered ? <View pointerEvents="none" style={[styles.railHover, { backgroundColor: hoverColor(theme) }]} /> : null}
               {options.tabBarIcon?.({
                 focused: isSelected,
                 color: isSelected ? theme.onAccent : isHovered ? theme.accent : theme.inkTertiary,
@@ -125,7 +125,7 @@ function RailAction({ icon, name, onPress }: { icon: IconName; name: string; onP
       accessibilityLabel={name}
       style={({ pressed }) => [styles.railTab, { opacity: pressed ? 0.5 : 1 }]}
     >
-      {hovered ? <View pointerEvents="none" style={[styles.railHover, { backgroundColor: haloColor(theme) }]} /> : null}
+      {hovered ? <View pointerEvents="none" style={[styles.railHover, { backgroundColor: hoverColor(theme) }]} /> : null}
       <Icon name={icon} size={24} color={hovered ? theme.accent : theme.inkTertiary} />
       {hovered ? <RailTooltip name={name} /> : null}
     </Pressable>
@@ -155,7 +155,7 @@ function RailTooltip({ name }: { name: string }) {
 
 /**
  * The tabs as a row of icons on a plain white pill, as the design draws them: no words under
- * any of them, and the selected one sitting on a violet disc ringed by a pale violet halo. The
+ * any of them, and the selected one sitting on a solid violet disc. The
  * disc slides to a tab when it's tapped, or follows the finger when the row is dragged,
  * landing on whichever tab it's released nearer. The pill casts no shadow; it stands off the
  * screen by being white on the grey, and behind it the screen fades into the haze.
@@ -256,7 +256,7 @@ function BottomTabBar(props: TabBarProps) {
         <View style={styles.slider} onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)} accessibilityRole="tablist" {...responder.panHandlers}>
           {tabWidth > 0 ? (
             <Animated.View pointerEvents="none" style={[styles.indicator, { width: tabWidth, transform: [{ translateX: offset }] }]}>
-              <View style={[styles.halo, { backgroundColor: haloColor(theme) }]}>
+              <View style={styles.selectionFrame}>
                 <View style={[styles.disc, { backgroundColor: theme.accent }]} />
               </View>
             </Animated.View>
@@ -285,8 +285,8 @@ function BottomTabBar(props: TabBarProps) {
   );
 }
 
-/** The ring round the selected tab's disc: the violet, faint on white and a touch stronger on the dark. */
-function haloColor(theme: Palette): string {
+/** The hover background for unselected rail buttons. */
+function hoverColor(theme: Palette): string {
   return withAlpha(theme.accent, theme.scheme === 'dark' ? 0.22 : 0.12);
 }
 
@@ -347,7 +347,7 @@ const styles = StyleSheet.create({
   pill: { width: '100%', maxWidth: Desktop.dialog, padding: FloatingBar.padding, borderRadius: FloatingBar.height / 2 },
   slider: { flexDirection: 'row', width: '100%' },
   indicator: { position: 'absolute', top: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },
-  halo: { width: FloatingBar.halo, height: FloatingBar.halo, borderRadius: FloatingBar.halo / 2, alignItems: 'center', justifyContent: 'center' },
+  selectionFrame: { width: FloatingBar.halo, height: FloatingBar.halo, borderRadius: FloatingBar.halo / 2, alignItems: 'center', justifyContent: 'center' },
   disc: { width: FloatingBar.disc, height: FloatingBar.disc, borderRadius: FloatingBar.disc / 2 },
   tab: { flex: 1, height: FloatingBar.halo, alignItems: 'center', justifyContent: 'center' },
   // Down the right edge, centred top to bottom, clear of the screens beside it.
