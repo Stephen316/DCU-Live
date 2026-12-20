@@ -143,8 +143,9 @@ export function TimeGrid({
   const theme = useTheme();
   const clearance = useTabBarClearance();
   const rail = useDesktopRail();
-  // Keep the rounded bottom edge in the light end of the tab bar's fade.
-  const bottomInset = rail ? clearance : clearance - FloatingBar.fade / 4;
+  const edgeClearance = rail ? clearance : clearance - FloatingBar.fade / 4;
+  const [bottomInset, setBottomInset] = React.useState(0);
+  const scrollOffset = React.useRef(0);
   const [onMac] = React.useState(() => MacShell.isPresent());
   const { ref: grid, width, onLayout } = useTimetableWidth();
   const inner = Math.max(0, width - GUTTER - Space.s);
@@ -163,7 +164,22 @@ export function TimeGrid({
             ))}
           </View>
           {/* Runs from the first hour to the last and no further; pulled past either, it rubber-bands back. */}
-          <ScrollView contentContainerStyle={styles.gridScroll} showsVerticalScrollIndicator={false}>
+          <ScrollView
+            contentContainerStyle={[styles.gridScroll, { paddingBottom: Space.m + clearance - bottomInset }]}
+            showsVerticalScrollIndicator={false}
+            scrollEventThrottle={16}
+            onLayout={({ nativeEvent: { layout } }) => {
+              const fullHeight = layout.height + bottomInset;
+              const remaining = Math.max(0, gridHeight + Space.m * 2 + clearance - fullHeight - scrollOffset.current);
+              setBottomInset(Math.max(0, edgeClearance - remaining));
+            }}
+            onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+              scrollOffset.current = contentOffset.y;
+              const remaining = Math.max(0, contentSize.height - layoutMeasurement.height - contentOffset.y);
+              // Trade inner padding for space below the card, keeping the scroll range stable.
+              setBottomInset(Math.max(0, edgeClearance - remaining));
+            }}
+          >
             <View style={styles.gridRow}>
               <View style={{ width: GUTTER, height: gridHeight }} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
                 {hours.map((hour) => (
