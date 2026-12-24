@@ -188,7 +188,7 @@ export function AddClassCard({ visible, weekStart, modules, onSetOwn, onClose }:
   };
 
   return (
-    <BottomCard visible={visible} onClose={close} onDismissed={runPending}>
+    <BottomCard title="Add a class" visible={visible} onClose={close} onDismissed={runPending}>
       <View style={styles.header}>
         <View style={styles.close}>
           <IconButton icon="close" label="Close" color={theme.inkSecondary} onPress={close} />
@@ -243,6 +243,7 @@ export function AddClassCard({ visible, weekStart, modules, onSetOwn, onClose }:
         </View>
       </View>
       <DropdownMenu
+        label="Choose a module"
         visible={pickingModule}
         anchor={moduleButton}
         onClose={() => setPickingModule(false)}
