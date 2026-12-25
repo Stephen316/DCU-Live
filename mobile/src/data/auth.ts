@@ -65,15 +65,17 @@ const SIGNUP_FUNCTION = '/functions/v1/signup';
 const emailLinkQuery = `redirect_to=${encodeURIComponent(EMAIL_LINK_DESTINATION)}`;
 
 /**
- * Sign-up never signs anyone in: no account exists until the emailed link's button is pressed
- * (`supabase/functions/signup`). The answer is the same whether the address is new or already
+ * Sign-up never signs anyone in: no account exists until the student chooses a password on
+ * the emailed link's page (`supabase/functions/signup`). The password is never sent with the
+ * request: whoever asks for a link can't see it, so a stranger asking for someone else's
+ * address can't pick the password their account is made with. The answer is the same whether the address is new or already
  * registered — a registered one is emailed a note instead of a link — so it can't be used to
  * find out who has an account.
  */
 export type SignUpOutcome = { kind: 'needsEmailConfirmation' };
 
 export interface AuthService {
-  signUp(email: DCUEmail, password: string): Promise<SignUpOutcome>;
+  signUp(email: DCUEmail): Promise<SignUpOutcome>;
   signIn(email: DCUEmail, password: string): Promise<AuthenticatedUser>;
   /** Send the confirmation link again for a sign-up that is still waiting. */
   resendConfirmation(email: DCUEmail): Promise<void>;
@@ -85,8 +87,8 @@ export interface AuthService {
 }
 
 /**
- * Supabase Auth email-and-password sign-in. The account is only created once the emailed link
- * has been confirmed, so a sign-up that was never confirmed leaves nothing behind.
+ * Supabase Auth email-and-password sign-in. The account is only created once a password has
+ * been chosen on the emailed link's page, so a sign-up that was never finished leaves nothing behind.
  */
 export class SupabaseAuthService implements AuthService {
   constructor(
@@ -95,10 +97,10 @@ export class SupabaseAuthService implements AuthService {
     private readonly fetchFn: typeof fetch = (...args) => fetch(...args),
   ) {}
 
-  async signUp(email: DCUEmail, password: string): Promise<SignUpOutcome> {
+  async signUp(email: DCUEmail): Promise<SignUpOutcome> {
     // Goes to our own function, not Supabase's /auth/v1/signup (switched off in the dashboard):
     // that route writes the account before the address is proved.
-    await this.post(SIGNUP_FUNCTION, { action: 'request', email: email.address, password });
+    await this.post(SIGNUP_FUNCTION, { action: 'request', email: email.address });
     return { kind: 'needsEmailConfirmation' };
   }
 

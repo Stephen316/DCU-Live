@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { Linking, StyleSheet, TextInput, View } from 'react-native';
-import { DCUEmail, parseDCUEmail, parseSignInEmail, PasswordValidation } from '../../core/identity';
+import { DCUEmail, parseDCUEmail, parseSignInEmail } from '../../core/identity';
 import { AuthError, AuthService } from '../../data/auth';
 import { errorMessage } from '../../data/rest';
 import { AuthenticatedUser } from '../../data/session';
@@ -16,12 +16,14 @@ import { ScreenTitle } from './ScreenTitle';
 type Mode = 'signIn' | 'createAccount';
 
 /**
- * DCU-only sign-in with an email address and password. Creating an account emails a link;
- * no account exists until its "Confirm my account" button is pressed, which is what proves
- * the address is theirs. The name then comes from the address.
+ * DCU-only sign-in with an email address and password. Creating an account asks only for the
+ * address and emails a link; the password is chosen on the page that link opens, and no
+ * account exists until it is. Reaching that page is what proves the address is theirs, and
+ * choosing the password there means nobody who merely typed their address can pick it. The
+ * name then comes from the address.
  *
- * The button is pressed in a browser, which can't hand a session back, so this screen is
- * where they return and press Continue — on this phone or after confirming on another device.
+ * That page is a browser, which can't hand a session back, so this screen is where they
+ * return and sign in with the new password — on this phone or after finishing on another device.
  */
 export function SignIn({ onSignedIn, notice }: { onSignedIn: (user: AuthenticatedUser) => void; notice?: string | null }) {
   const theme = useTheme();
@@ -29,8 +31,6 @@ export function SignIn({ onSignedIn, notice }: { onSignedIn: (user: Authenticate
   const [mode, setMode] = useState<Mode>('signIn');
   const [address, setAddress] = useState('');
   const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  /** One switch for both fields, so the two can be compared by eye. */
   const [revealed, setRevealed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -43,11 +43,7 @@ export function SignIn({ onSignedIn, notice }: { onSignedIn: (user: Authenticate
   const addressLooksWrong = address.length > 0 && parseDCUEmail(address) === null;
   const addressHelp = 'Use your DCU email address, ending @mail.dcu.ie or @dcu.ie';
   const emailHelpID = useId();
-  const passwordHelpID = useId();
-  const problem = PasswordValidation.problem(password, confirmPassword);
-  const canSubmit =
-    email !== null && password.length > 0 && !busy &&
-    (mode === 'signIn' || PasswordValidation.canCreateAccount(password, confirmPassword));
+  const canSubmit = email !== null && !busy && (mode === 'createAccount' || password.length > 0);
 
   /** Shared busy/error handling so each action stays a single statement. */
   const run = (work: (auth: AuthService) => Promise<void>) => {
@@ -62,10 +58,12 @@ export function SignIn({ onSignedIn, notice }: { onSignedIn: (user: Authenticate
       .finally(() => setBusy(false));
   };
 
-  /** `password` is deliberately kept — Continue re-tries the sign-in with it. */
+  /**
+   * `password` is kept when it is already known (an unconfirmed sign-in), so Continue re-tries
+   * with it; after a sign-up it is empty, and they type the one they chose on the link's page.
+   */
   const startConfirmation = (account: DCUEmail, message: string | null) => {
     setAwaiting(account);
-    setConfirmPassword('');
     setMode('signIn');
     setNote(message);
   };
@@ -99,12 +97,13 @@ export function SignIn({ onSignedIn, notice }: { onSignedIn: (user: Authenticate
       );
     } else {
       run(async (service) => {
-        await service.signUp(email, password);
+        await service.signUp(email);
         // A new account gets the tutorial when its timetable first opens, after the email
         // link, the student number and the programme — on this phone, where it was made.
         // (An address that already had an account is emailed a note instead and answers the
         // same way, so it is not told apart here.)
         prefs.setBool(PrefKey.tutorialDue, true);
+        setPassword('');
         startConfirmation(email, null);
       });
     }
@@ -121,7 +120,6 @@ export function SignIn({ onSignedIn, notice }: { onSignedIn: (user: Authenticate
 
   return (
     <ListScroll>
-      <StatusMessage message={!awaiting && mode === "createAccount" && problem ? PasswordValidation.message(problem) : ""} />
       <StatusMessage message={message ?? (awaiting ? `Check your email. A confirmation link was sent to ${awaiting.address}.` : '')} />
       <StatusMessage message={!awaiting && addressLooksWrong ? addressHelp : ''} />
       <ScreenTitle title="DCU Live" />
@@ -137,7 +135,18 @@ export function SignIn({ onSignedIn, notice }: { onSignedIn: (user: Authenticate
           <Section>
             <Row>
               <Txt type="headline" accessibilityRole="header">Check your email</Txt>
-              <Txt color={theme.inkSecondary}>{`We've sent a link to ${awaiting.address}. Open it and press "Confirm my account", then come back here. Your account is only created at that point.`}</Txt>
+              <Txt color={theme.inkSecondary}>{`We've sent a link to ${awaiting.address}. Open it, choose your password and press "Create my account". Your account is only created at that point. Then come back here and enter that password.`}</Txt>
+            </Row>
+            <Row>
+              <PasswordField
+                value={password}
+                onChangeText={setPassword}
+                placeholder="Password"
+                autoComplete="password"
+                revealed={revealed}
+                onToggleReveal={() => setRevealed((shown) => !shown)}
+                returnKeyType="go"
+              />
             </Row>
           </Section>
           {noteSection}
@@ -145,15 +154,17 @@ export function SignIn({ onSignedIn, notice }: { onSignedIn: (user: Authenticate
             <PrimaryButton
               title="Continue"
               busy={busy}
+              disabled={password.length === 0}
               onPress={() =>
                 run(async (service) => {
                   try {
                     onSignedIn(await service.signIn(awaiting, password));
                   } catch (error) {
-                    // Until the link's button is pressed there is no account, so the server
-                    // calls it a wrong password; here that can only mean "not confirmed yet".
+                    // Until the link's page is finished there is no account, so the server calls
+                    // it a wrong password: either not finished yet, or a different password.
                     if (error instanceof AuthError && (error.kind === 'invalidCredentials' || error.kind === 'emailNotConfirmed')) {
-                      setNote('Not confirmed yet — open the link in the email, press "Confirm my account", then press Continue.');
+                      setPassword('');
+                      setNote('That didn\'t work. If you haven\'t yet, open the link in the email, choose your password and press "Create my account". Then enter that same password here.');
                       return;
                     }
                     throw error;
@@ -182,7 +193,6 @@ export function SignIn({ onSignedIn, notice }: { onSignedIn: (user: Authenticate
               value={mode}
               onChange={(next) => {
                 setMode(next);
-                setConfirmPassword('');
                 setNote(null);
               }}
               options={[{ value: 'signIn', label: 'Sign in' }, { value: 'createAccount', label: 'Create account' }]}
@@ -211,41 +221,31 @@ export function SignIn({ onSignedIn, notice }: { onSignedIn: (user: Authenticate
                 <Txt nativeID={emailHelpID} type="caption" color={theme.inkSecondary}>{addressHelp}</Txt>
               ) : null}
             </Row>
-            <Row>
-              {/* "password", never "newPassword": the latter opens iOS's strong-password sheet over the fields. */}
-              <PasswordField
-                value={password}
-                onChangeText={setPassword}
-                placeholder="Password"
-                descriptionID={mode === "createAccount" ? passwordHelpID : undefined}
-                autoComplete="password"
-                revealed={revealed}
-                onToggleReveal={() => setRevealed((shown) => !shown)}
-                returnKeyType={mode === 'signIn' ? 'go' : 'next'}
-                onSubmitEditing={() => mode === 'signIn' && canSubmit && submit()}
-              />
-              {email && !addressLooksWrong ? (
-                <Txt type="caption" color={theme.inkSecondary}>Signing in as {email.displayName}</Txt>
-              ) : null}
-            </Row>
-            {mode === 'createAccount' ? (
+            {mode === 'signIn' ? (
               <Row>
+                {/* "password", never "newPassword": the latter opens iOS's strong-password sheet over the fields. */}
                 <PasswordField
-                  value={confirmPassword}
-                  onChangeText={setConfirmPassword}
-                  placeholder="Confirm password"
-                  descriptionID={passwordHelpID}
+                  value={password}
+                  onChangeText={setPassword}
+                  placeholder="Password"
+                  autoComplete="password"
                   revealed={revealed}
                   onToggleReveal={() => setRevealed((shown) => !shown)}
                   returnKeyType="go"
                   onSubmitEditing={() => canSubmit && submit()}
                 />
-                {/* The rules are stated before they type; the current problem takes their place. */}
-                <Txt nativeID={passwordHelpID} type="caption" color={theme.inkSecondary}>
-                  {problem ? PasswordValidation.message(problem) : PasswordValidation.requirements}
+                {email && !addressLooksWrong ? (
+                  <Txt type="caption" color={theme.inkSecondary}>Signing in as {email.displayName}</Txt>
+                ) : null}
+              </Row>
+            ) : (
+              <Row>
+                {/* Not here on purpose: anyone can type an address, so only the mailbox's owner picks the password. */}
+                <Txt type="caption" color={theme.inkSecondary}>
+                  {"We'll email you a link. You choose your password on the page it opens."}
                 </Txt>
               </Row>
-            ) : null}
+            )}
           </Section>
 
           {noteSection}
