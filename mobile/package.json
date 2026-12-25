@@ -58,6 +58,7 @@
     "test": "jest",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
+    "build:icons": "python3 scripts/subset-icons.py",
     "build:setup-css": "tailwindcss -i src/features/onboarding/notra/utilities.css -o src/features/onboarding/notra/setup.css --minify"
   },
   "private": true,
