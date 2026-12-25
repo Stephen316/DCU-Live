@@ -601,16 +601,18 @@ export class SupabaseVerdictStore implements VerdictStore {
   }
 
   async set(verdict: EventVerdict, moduleKey: string, decidedBy: string): Promise<void> {
-    const row: Record<string, string> = {
+    // Every field, blank ones too: the upsert leaves any column it isn't sent as it was, so
+    // "cancelled" posted over "moved" would keep the old room, note and signature.
+    const row: Record<string, string | null> = {
       event_key: verdict.eventKey,
       state: verdict.state,
       decided_by: decidedBy,
       module_key: moduleKey,
+      note: verdict.note ?? null,
+      room_override: verdict.roomOverride ?? null,
+      decided_by_label: verdict.decidedByLabel ?? null,
+      start_override: verdict.startOverride ? isoSeconds(verdict.startOverride) : null,
     };
-    if (verdict.note != null) row.note = verdict.note;
-    if (verdict.roomOverride != null) row.room_override = verdict.roomOverride;
-    if (verdict.decidedByLabel != null) row.decided_by_label = verdict.decidedByLabel;
-    if (verdict.startOverride) row.start_override = isoSeconds(verdict.startOverride);
     // Changing your mind must replace the row, not fail on its primary key.
     await this.rest.json('POST', '/rest/v1/event_verdicts', SupabaseVerdictStore.describe, {
       prefer: 'resolution=merge-duplicates',

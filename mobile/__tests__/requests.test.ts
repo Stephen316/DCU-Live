@@ -202,7 +202,7 @@ describe('Supabase requests', () => {
     const store = new SupabaseVerdictStore(await signedInREST(fn));
     await store.set({ eventKey: 'k', state: 'moved', roomOverride: 'Q119' }, 'CA106', 'user-1');
     expect(calls[0].headers.Prefer).toBe('resolution=merge-duplicates');
-    expect(calls[0].body).toEqual([{ event_key: 'k', state: 'moved', decided_by: 'user-1', module_key: 'CA106', room_override: 'Q119' }]);
+    expect(calls[0].body).toEqual([{ event_key: 'k', state: 'moved', decided_by: 'user-1', module_key: 'CA106', room_override: 'Q119', note: null, decided_by_label: null, start_override: null }]);
     const read = await store.verdicts(['k', 'k2']);
     expect(read.map((v) => v.state)).toEqual(['cancelled']);
   });
