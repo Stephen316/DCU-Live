@@ -367,15 +367,16 @@ describe('Auth requests', () => {
     // /auth/v1/signup would write the account before the address is proved; it is switched off.
     const { calls, fn } = fakeFetch(() => ({ body: { status: 'sent' } }));
     const service = new SupabaseAuthService(config, new SupabaseSession(memorySecrets(), () => undefined, fn), fn);
-    expect(await service.signUp(email, 'Password1')).toEqual({ kind: 'needsEmailConfirmation' });
+    expect(await service.signUp(email)).toEqual({ kind: 'needsEmailConfirmation' });
     expect(calls.map((call) => new URL(call.url).pathname)).toEqual(['/functions/v1/signup']);
-    expect(calls[0].body).toEqual({ action: 'request', email: email.address, password: 'Password1' });
+    // No password: it is chosen on the link's page, so whoever asks for a link can't set it.
+    expect(calls[0].body).toEqual({ action: 'request', email: email.address });
   });
 
   test('a refused sign-up shows the function\'s own words', async () => {
     const { fn } = fakeFetch(() => ({ status: 403, body: { error: 'Sign up with your DCU address (@dcu.ie or @mail.dcu.ie).' } }));
     const service = new SupabaseAuthService(config, new SupabaseSession(memorySecrets(), () => undefined, fn), fn);
-    await expect(service.signUp(email, 'Password1')).rejects.toThrow('Sign up with your DCU address');
+    await expect(service.signUp(email)).rejects.toThrow('Sign up with your DCU address');
   });
 
   test('resending asks for a new link without sending the password again', async () => {

@@ -21,8 +21,9 @@ given-name-first, so the profile match compares name parts as a **set**, not in 
 
 Sign-in is **email + password**:
 
-- **Create account** → our `signup` Edge Function emails a link → the student opens it and
-  presses **Confirm my account** → only then does the account exist, and they can sign in.
+- **Create account** → the student gives only their address → our `signup` Edge Function
+  emails a link → the student opens it, chooses a password and presses **Create my account** →
+  only then does the account exist, and they sign in with that password.
 - **Sign in** → email + password.
 - **Forgot password?** → Supabase emails a reset link.
 
@@ -48,26 +49,34 @@ Supabase's own sign-up stores the account before the link is clicked, so an addr
 proved they own would sit in `auth.users`. Instead:
 
 1. The app calls the **`signup`** Edge Function (`supabase/functions/signup`) with the
-   address and password. It checks the DCU rule, stores a *pending* row in
-   `pending_signups` (password encrypted, link token kept only as a hash) and emails a link
-   to `app.dculive.ie/signup#t=…`. Nothing is written to `auth.users`.
+   address only. It checks the DCU rule and its limits, stores a *pending* row in
+   `pending_signups` (the link token kept only as a hash) and emails a link to
+   `app.dculive.ie/signup#t=…&e=…`. Nothing is written to `auth.users`.
 2. The link opens `mobile/public/verify.html` (`mobile/vercel.json` serves it at `/signup`;
-   `/verify.html` still works for links sent before that), which shows a **Confirm my account** button.
-   Mail scanners (Defender Safe Links on `@mail.dcu.ie`) GET every link in a message, so
-   the link itself changes nothing — only the button's POST does.
-3. The POST makes the function create the account with `email_confirm: true`, delete the
-   pending row, and the student presses Continue in the app.
+   `/verify.html` still works for links sent before that), which asks for the password and
+   has a **Create my account** button. Mail scanners (Defender Safe Links on `@mail.dcu.ie`)
+   GET every link in a message, so the link itself changes nothing — only the button's POST does.
+3. The POST (token + password) makes the function create the account with
+   `email_confirm: true` and delete the pending row; the student then signs in in the app.
+
+**Why the password is chosen on the link's page** (phase 53): it used to be sent with the
+request and stored, encrypted, with the pending row. Anyone could then ask for a link for
+someone else's address with a password of their own, replace the stored one, and the link in
+the real student's inbox would make the account with the stranger's password. Only the
+mailbox's owner reaches the link's page, so only they can choose it now. A request from an
+older app that still sends a password is accepted; the password is ignored.
 
 Pending rows last an hour and are swept every ten minutes (pg_cron). The same job clears any
 unconfirmed accounts left by the old route.
 
 Set up, once:
 
-1. Run `supabase/phase50_verify_before_account.sql`.
+1. Run `supabase/phase50_verify_before_account.sql`, then phases 53 and 54.
 2. Create a Resend account (free tier), verify a sending domain, and make an API key.
 3. Set the function's secrets (Edge Functions → Secrets), generating the key with
    `openssl rand -base64 32`:
-   `RESEND_API_KEY`, `MAIL_FROM` (e.g. `DCU Live <accounts@your-domain>`), `SIGNUP_ENC_KEY`.
+   `RESEND_API_KEY`, `MAIL_FROM` (e.g. `DCU Live <accounts@your-domain>`). (`SIGNUP_ENC_KEY`
+   was used before phase 53 and can be deleted.)
 4. Deploy with JWT verification off (a signed-out student calls it):
    `supabase functions deploy signup --no-verify-jwt`
 5. Switch **Allow new users to sign up** OFF (step 2 above) — last, once the function works.
@@ -77,7 +86,12 @@ button is pressed, and that `POST /auth/v1/signup` now answers "Signups not allo
 
 Same address, second time: no second link — the person is emailed that they already have an
 account, and the app's answer is identical, so it can't be used to learn who is registered.
-A repeat request within a minute sends nothing.
+Limits (phase 54, counted per hashed address and per hashed network in `signup_throttle`):
+one email per address a minute and five a day — the same for registered and new addresses,
+and answered the same way, so the limit says nothing about which is which — and 30 requests
+an hour per network, answered with a 429. DCU's Wi-Fi puts many students behind a few
+addresses, so raise `networkPerHour` in the function before a launch where a cohort signs up
+in one room.
 
 Resend's free tier caps emails per day and per month; check its current limits before a launch
 where a whole cohort signs up at once. Supabase's built-in SMTP (still used for password
