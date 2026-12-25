@@ -85,7 +85,7 @@ describe('Supabase requests', () => {
   test('a refused report says so in words', async () => {
     const { fn } = fakeFetch(() => ({ status: 403 }));
     await expect(new SupabaseCancellationStore(await signedInREST(fn)).submit({ eventKey: 'k', reporterID: 'u', stance: 'cancelled', reportedAt: new Date() }))
-      .rejects.toThrow('Report service returned 403.');
+      .rejects.toThrow("You don't have permission to do that.");
   });
 
   test('deadlines come from the public view, floored at today, soonest first', async () => {
@@ -496,6 +496,6 @@ describe('DCU API requests', () => {
 
   test('an error status becomes a readable error', async () => {
     const { fn } = fakeFetch(() => ({ status: 503 }));
-    await expect(new DCUAPIClient(undefined, fn).weekCalendar()).rejects.toThrow('The timetable service returned an error (503).');
+    await expect(new DCUAPIClient(undefined, fn).weekCalendar()).rejects.toThrow("DCU's timetable service is having trouble. Try again in a moment.");
   });
 });

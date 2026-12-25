@@ -1,8 +1,8 @@
 import { ModuleAbbreviation, ModuleAbbreviations } from '../core/abbreviations';
-import { rows, SupabaseREST } from './rest';
+import { rows, SupabaseREST, statusMessage } from './rest';
 import { PrefKey, Prefs } from './storage';
 
-const describe = (status: number) => `The server returned ${status}.`;
+const describe = statusMessage;
 
 /** The week-grid abbreviations set in the console, for every module. */
 export interface ModuleAbbreviationStore {

@@ -31,7 +31,9 @@ export interface TimetableSource {
 }
 
 export const TimetableSourceError = {
-  http: (status: number) => userFacing(`The timetable service returned an error (${status}).`),
+  http: (status: number) => userFacing(
+    status >= 500 ? "DCU's timetable service is having trouble. Try again in a moment." : "DCU's timetable service couldn't answer that. Try again later.",
+  ),
   decoding: (detail: string) => userFacing(`Couldn't read the timetable data. ${detail}`),
 };
 
