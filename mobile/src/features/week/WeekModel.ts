@@ -218,10 +218,6 @@ export class WeekModel extends Observable {
     return JSON.stringify([this.events.map((e) => CancellationRules.eventKey(e)).sort(), this.deadlineModules()]);
   }
 
-  /**
-   * Every module seen in any week loaded so far — from the raw events, before changes and
-   * splits: another band's session moving doesn't stop you taking the module.
-   */
   /** What to call a deadline's module: its name, or its code when no class names it. */
   moduleName(key: string): string {
     return this.moduleNames.get(key) ?? key;
@@ -238,6 +234,10 @@ export class WeekModel extends Observable {
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  /**
+   * Every module seen in any week loaded so far — from the raw events, before changes and
+   * splits: another band's session moving doesn't stop you taking the module.
+   */
   moduleKeys(): string[] {
     const keys = new Set<string>();
     for (const list of this.rawByWeekNumber.values()) for (const e of list) keys.add(DeadlineRules.moduleKey(e));

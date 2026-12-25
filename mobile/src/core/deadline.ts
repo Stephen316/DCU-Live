@@ -554,13 +554,12 @@ export const DeadlineRules = {
 /**
  * Why a student is reporting someone else's deadline. The values are the database's
  * `deadline_reports.reason` check, so they must stay in step with it.
- */
-/**
+ *
  * `details` is about the shared Details box, not the deadline: it flags it for a moderator
  * without hiding anything, and anyone may raise it, the poster included.
  */
 export type DeadlineReportReason = 'offensive' | 'spam' | 'wrong' | 'other' | 'details';
-export const DEADLINE_REPORT_REASONS: DeadlineReportReason[] = ['offensive', 'spam', 'wrong', 'other', 'details'];
+
 /**
  * What the Report sheet offers. `wrong` is a dispute with its own button: it's counted in
  * the open and doesn't hide the row, since a wrong date is still one the class should see.

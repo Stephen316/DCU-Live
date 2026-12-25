@@ -47,10 +47,6 @@ export function Label({
 
 // MARK: - Layout
 
-/**
- * The accessibility text sizes. Rows that sit side by side at default size stack at these,
- * rather than clipping a title to a few letters.
- */
 /** The system's Reduce Motion setting, kept current. */
 export function useReduceMotion(): boolean {
   const [reduce, setReduce] = useState(false);
@@ -62,6 +58,10 @@ export function useReduceMotion(): boolean {
   return reduce;
 }
 
+/**
+ * The accessibility text sizes. Rows that sit side by side at default size stack at these,
+ * rather than clipping a title to a few letters.
+ */
 export function useLargeText(): boolean {
   return useWindowDimensions().fontScale >= 1.35;
 }
@@ -69,14 +69,6 @@ export function useLargeText(): boolean {
 /** A desktop-sized window: wider than any phone, so sheets float rather than fill it. */
 export function useWide(): boolean {
   return useWindowDimensions().width >= Desktop.wide;
-}
-
-/** Lays out side by side, and stacks once the text is one of the accessibility sizes. */
-export function AdaptiveStack({ children, gap = Space.s, style }: { children: ReactNode; gap?: number; style?: StyleProp<ViewStyle> }) {
-  const large = useLargeText();
-  return (
-    <View style={[large ? styles.stackColumn : styles.stackRow, { gap }, style]}>{children}</View>
-  );
 }
 
 /** A grouped list on the app's canvas. */
@@ -368,10 +360,6 @@ export function AppSwitch({
 // MARK: - Buttons
 
 /**
- * The one action a screen is for: sign in, continue, report it. Full width, filled. The
- * fill is a parameter so reporting a class cancelled is filled with the cancellation orange.
- */
-/**
  * The radius a big button takes where it sits. Normally `Radius.control`; along the foot of a
  * popup on a rounded-screen phone, the buttons are in the screen's own corners, and
  * `BottomCard` hands them the radius concentric with those.
@@ -391,6 +379,10 @@ function trayInner(bottomInset: number): number {
   return concentric(trayRadius(bottomInset), Space.xl);
 }
 
+/**
+ * The one action a screen is for: sign in, continue, report it. Full width, filled. The
+ * fill is a parameter so reporting a class cancelled is filled with the cancellation orange.
+ */
 export function PrimaryButton({
   title, onPress, disabled, busy, fill, foreground,
 }: { title: string; onPress: () => void; disabled?: boolean; busy?: boolean; fill?: string; foreground?: string }) {
@@ -899,8 +891,6 @@ export const styles = StyleSheet.create({
   fill: { flex: 1 },
   flexText: { flexShrink: 1 },
   label: { flexDirection: 'row', alignItems: 'center', gap: Space.s },
-  stackRow: { flexDirection: 'row', alignItems: 'center' },
-  stackColumn: { flexDirection: 'column', alignItems: 'flex-start' },
   listContent: { paddingTop: Space.s },
   readable: { width: '100%', maxWidth: Desktop.readable, alignSelf: 'center' },
   // A card's worth of air between groups, so each heading reads as starting the next one.
