@@ -1,4 +1,5 @@
-import { Tick02Icon } from '@hugeicons/core-free-icons';
+// Its own file: the package's index would bundle all of its icons, 8 MB of them.
+import Tick02Icon from '@hugeicons/core-free-icons/Tick02Icon';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { withShinyPlus } from '../../ui/PlusWord';
 import type { SetupPlanProps, StudentNumberFieldProps } from './SetupFields.types';
