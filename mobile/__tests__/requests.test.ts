@@ -295,8 +295,8 @@ describe('Supabase requests', () => {
   test('rotation and changes are read signed in or not at all', async () => {
     const { calls, fn } = fakeFetch();
     const anon = await anonREST(fn);
-    await expect(new SupabaseLabRotationStore(anon).version('EEG1')).rejects.toThrow('401');
-    await expect(new SupabaseTimetableChangeStore(anon).changes('EEG1')).rejects.toThrow('401');
+    await expect(new SupabaseLabRotationStore(anon).version('EEG1')).rejects.toThrow("You're signed out");
+    await expect(new SupabaseTimetableChangeStore(anon).changes('EEG1')).rejects.toThrow("You're signed out");
     expect(calls).toHaveLength(0);
   });
 });
