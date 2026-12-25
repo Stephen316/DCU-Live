@@ -1,11 +1,10 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { Link } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, StyleSheet, View } from 'react-native';
 import { StudentNumber } from '../../core/identity';
 import { errorMessage, isNotSignedIn } from '../../data/rest';
 import { useServices } from '../../state/hooks';
-import { Txt } from '../../ui/components';
+import { Icon, Txt } from '../../ui/components';
 import { AppLinks } from '../../ui/links';
 import { PlusWord } from '../../ui/PlusWord';
 import { Space, Type, useTheme } from '../../ui/theme';
@@ -156,7 +155,7 @@ export function AccountSetup({ onSaved, onSignOut }: { onSaved: (number: string)
               </>
             ) : (
               <View style={styles.cameraActions}>
-                <SetupButton title="Open camera" icon={<Ionicons name="camera-outline" size={18} color={theme.onAccent} />} onPress={() => setCamera(true)} />
+                <SetupButton title="Open camera" icon={<Icon name="camera" size={18} color={theme.onAccent} />} onPress={() => setCamera(true)} />
                 <SetupButton variant="outline" title="Other methods" onPress={() => setManual(true)} />
               </View>
             )}

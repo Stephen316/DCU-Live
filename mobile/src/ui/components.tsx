@@ -1,4 +1,3 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { Children, createContext, isValidElement, ReactNode, Ref, useContext, useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo, ActivityIndicator, Animated, ColorValue, Easing, Platform, Pressable, RefreshControl, ScrollView, StyleProp, StyleSheet, Switch,
@@ -6,78 +5,15 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CardInset, concentric, Desktop, elevation, MIN_TARGET, Radius, screenCorner, Space, Type, useTheme, withAlpha } from './theme';
+import { IconName, ICONS } from './iconNames';
+import { Ionicons } from './Ionicons';
 import { withShinyPlus } from './PlusWord';
 import { choiceKeys, spaceKey } from './accessibility';
 import { AccessibleModal } from './AccessibleModal';
 
+export type { IconName } from './iconNames';
+
 // MARK: - Icons
-
-/**
- * The app's symbol vocabulary, named for what it means. Mapped onto Ionicons, standing in
- * for the SF Symbols the iOS app used.
- */
-const ICONS = {
-  calendar: 'calendar-outline',
-  today: 'today-outline',
-  list: 'list-outline',
-  checklist: 'reader-outline',
-  alert: 'alert-circle',
-  warning: 'warning',
-  assignment: 'document-text-outline',
-  labReport: 'flask-outline',
-  quiz: 'clipboard-outline',
-  exam: 'school-outline',
-  presentation: 'people-outline',
-  other: 'calendar-clear-outline',
-  test: 'clipboard-outline',
-  moved: 'arrow-redo-outline',
-  person: 'person-outline',
-  account: 'person-circle-outline',
-  bell: 'notifications-outline',
-  more: 'ellipsis-horizontal-circle-outline',
-  back: 'chevron-back',
-  forward: 'chevron-forward',
-  dropdown: 'chevron-down',
-  place: 'location-outline',
-  video: 'videocam-outline',
-  undo: 'arrow-undo-outline',
-  add: 'add-circle-outline',
-  plus: 'add',
-  shield: 'shield-checkmark-outline',
-  document: 'document-text-outline',
-  help: 'help-buoy-outline',
-  replay: 'play-circle-outline',
-  contrast: 'contrast-outline',
-  flag: 'flag-outline',
-  hide: 'eye-off-outline',
-  show: 'eye-outline',
-  copy: 'copy-outline',
-  check: 'checkmark',
-  unconfirmed: 'help-circle-outline',
-  confirmed: 'ribbon',
-  report: 'chatbubble-ellipses',
-  reportOutline: 'chatbubble-ellipses-outline',
-  cancelled: 'close-circle',
-  running: 'checkmark-circle',
-  runningOutline: 'checkmark-circle-outline',
-  search: 'search',
-  signOut: 'log-out-outline',
-  swap: 'swap-horizontal-outline',
-  idCard: 'id-card-outline',
-  offline: 'cloud-offline-outline',
-  remove: 'remove-circle-outline',
-  done: 'checkmark-done-circle',
-  delete: 'trash-outline',
-  edit: 'create-outline',
-  close: 'close',
-  arrowUp: 'arrow-up',
-  arrowDown: 'arrow-down',
-  arrowLeft: 'arrow-back',
-  /** A deadline that counts towards the grade. */
-  graded: 'star',
-} as const;
-
-export type IconName = keyof typeof ICONS;
 
 export function Icon({ name, size = 18, color }: { name: IconName; size?: number; color?: ColorValue }) {
   const theme = useTheme();

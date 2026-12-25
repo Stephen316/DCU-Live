@@ -6,6 +6,12 @@
   "redirects": [{ "source": "/app/:path*", "destination": "/:path*", "permanent": true }],
   "rewrites": [
     { "source": "/signup", "destination": "/verify.html" },
-    { "source": "/:path*", "destination": "/index.html" }
+    { "source": "/((?!_expo/|assets/).*)", "destination": "/index.html" }
+  ],
+  "headers": [
+    {
+      "source": "/(_expo/static|assets)/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600" }]
+    }
   ]
 }

@@ -2,7 +2,10 @@
 
 import { Children, isValidElement, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { ArrowLeft01Icon, ArrowRight01Icon, Tick02Icon } from '@hugeicons/core-free-icons';
+// One file each: the package's index would bundle all of its icons, 8 MB of them.
+import ArrowLeft01Icon from '@hugeicons/core-free-icons/ArrowLeft01Icon';
+import ArrowRight01Icon from '@hugeicons/core-free-icons/ArrowRight01Icon';
+import Tick02Icon from '@hugeicons/core-free-icons/Tick02Icon';
 
 import { withShinyPlus } from '../../../ui/PlusWord';
 

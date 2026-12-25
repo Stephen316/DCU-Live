@@ -3,10 +3,10 @@
 // page, the code and the assets it names, so the app opens — and the timetable it saved, in
 // localStorage, shows — with no connection.
 //
-// The page comes from the network when it answers quickly, so a deploy is never held back,
-// and from the copy when it doesn't: a weak signal on campus can take most of a minute to
-// fail, and the app shouldn't sit blank all that time. A slow answer is still saved for next
-// time, and the update check (src/data/webUpdate.ts) moves onto it.
+// The page comes from the copy, so opening the app never waits on a weak campus signal, nor on
+// downloading a new build. The network's page is fetched behind it and saved for next time,
+// and the update check (src/data/webUpdate.ts) moves the open app onto a new build once its
+// code has arrived.
 // The code and assets are named after their contents (entry-<hash>.js), so a saved copy of
 // one never goes stale and is only replaced when a build names a different file.
 //
@@ -106,28 +106,17 @@ self.addEventListener('fetch', (event) => {
   }
 });
 
-/** How long a launch waits for the network's page before opening the saved one. */
-const NETWORK_WAIT_MS = 2000;
-
 /**
- * The network's page when it answers within NETWORK_WAIT_MS, saved for next time; the saved
- * one when it's slower, or doesn't answer at all. Pages has only the one page, so a 404 for a
- * page under the app (/app/class/…) gets it too.
+ * The saved page, with the network's fetched behind it and saved for next time; the network's
+ * own on a first visit. There is only the one page, so one under the app (/app/class/…) gets
+ * it too.
  */
 async function openPage(event) {
   const isPage = new URL(event.request.url).href === PAGE;
   const network = fetch(event.request);
-  // Saved whenever it arrives, even once the saved copy has been shown instead. Cloned here,
-  // before the page reads the body.
+  // Cloned here, before the page reads the body.
   event.waitUntil(network.then((response) => (response.ok && isPage ? save(response.clone()) : undefined)).catch(() => undefined));
-
-  const saved = await caches.match(PAGE);
-  const answered = network.catch(() => null);
-  const response = saved
-    ? await Promise.race([answered, new Promise((resolve) => setTimeout(() => resolve(null), NETWORK_WAIT_MS))])
-    : await answered;
-  if (response && response.status !== 404) return response;
-  return saved ?? Response.error();
+  return (await caches.match(PAGE)) ?? network;
 }
 
 /** A file named after its contents never changes, so a saved copy is as good as a fresh one. */
