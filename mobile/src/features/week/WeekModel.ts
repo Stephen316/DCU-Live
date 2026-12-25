@@ -161,14 +161,20 @@ export class WeekModel extends Observable {
       this.changed();
       return;
     }
-    // Together, so one pass builds the statuses. A failed report fetch degrades to
-    // verdicts-only rather than leaving the week blank of both.
+    // Together, so one pass builds the statuses. Whichever fails keeps what was known, so a
+    // cancelled class isn't shown as on because one of the two requests didn't get through.
     const [tallies, verdicts] = await Promise.all([
       this.services.cancellations.tallies(keys).catch(() => null),
       this.services.verdicts.verdicts(keys).catch(() => null),
     ]);
     if (request !== this.cancellationRequest || (tallies === null && verdicts === null)) return;
-    this.cancellations = CancellationRules.statusesFromTallies(tallies ?? [], verdicts ?? []);
+    this.cancellations = CancellationRules.statusesFromTallies(
+      tallies ?? keys.flatMap((eventKey) => {
+        const known = this.knownStatuses.get(eventKey);
+        return known ? [{ eventKey, reportCount: known.reportCount, onCount: known.onCount, myStance: known.myStance }] : [];
+      }),
+      verdicts ?? keys.flatMap((key) => this.knownStatuses.get(key)?.verdict ?? []),
+    );
     // Keys with no reports are absent from the result, so clear this week's first or a
     // withdrawn report would stay flagged on the widget.
     for (const key of keys) this.knownStatuses.delete(key);

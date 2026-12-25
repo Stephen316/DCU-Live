@@ -32,7 +32,7 @@ export default function ClassRoute() {
     <>
       <Stack.Screen options={{ ...header, title: event.activity.moduleCode ?? 'Class' }} />
       {/* The same stores and the deadlines already in hand, so the page opens with content. */}
-      <LectureScreen event={event} isClashing={model.clashingIDs.has(event.id)} known={model.deadlines} />
+      <LectureScreen event={event} isClashing={model.clashingIDs.has(event.id)} known={model.deadlines} knownStatus={model.status(event)} />
     </>
   );
 }
