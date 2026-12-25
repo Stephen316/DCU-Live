@@ -279,3 +279,15 @@ describe('A moderator on the Deadlines tab', () => {
     expect(verify).not.toHaveBeenCalled();
   });
 });
+
+test('a deadline that failed to share with no signal is taken off the list, and the message says so', async () => {
+  const services = await createServices({ kv: new MemoryKV(), secrets: noSecrets, env: {}, alerts: null });
+  const model = new DeadlinesModel(services);
+  await model.load(['CA116']);
+  const down = async () => { throw new Error('offline'); };
+  services.deadlines.submit = down;
+  services.deadlines.deadlinesForModules = down;
+  await model.add({ title: 'Ghost', kind: 'assignment', due: inDays(3), gradeWeight: 0 }, { moduleKey: 'CA116', atGroupKey: null, label: '' });
+  expect(model.total).toBe(0);
+  expect(model.errorText).toBe("Couldn't share that deadline.");
+});

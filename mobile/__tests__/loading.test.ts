@@ -96,7 +96,7 @@ describe('DCU timetable requests', () => {
     let fail = true;
     const fetchFn = (async () => (fail ? new Response('', { status: 503 }) : new Response(JSON.stringify(viewOptions)))) as unknown as typeof fetch;
     const client = new DCUAPIClient(undefined, fetchFn);
-    await expect(client.weekCalendar()).rejects.toThrow('(503)');
+    await expect(client.weekCalendar()).rejects.toThrow('having trouble');
     fail = false;
     await expect(client.weekCalendar()).resolves.toBeInstanceOf(WeekCalendar);
   });

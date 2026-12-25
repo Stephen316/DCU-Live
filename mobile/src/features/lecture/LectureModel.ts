@@ -6,13 +6,20 @@ import { AccountRules, Roles } from '../../core/identity';
 import { Lecturer } from '../../core/misc';
 import { lecturerDirectory } from '../../data/timetable';
 import { groupKeyOf, TimetableEvent } from '../../core/timetableEvent';
-import { errorMessage } from '../../data/rest';
+import { errorMessage, userFacing } from '../../data/rest';
 import { Services } from '../../data/services';
 import { Observable } from '../../state/hooks';
 import { shareDeadline } from '../deadlines/DeadlinesModel';
 import { DetailsEdits } from '../deadlines/DetailsEdits';
 import { CompletedDeadlines } from '../deadlines/Completed';
 import { canDelete, canEdit, Moderation, moderationFor } from '../deadlines/Moderation';
+
+/** The counts once this student's own report is taken back. */
+function withoutMyReport(s: CancellationStatus): CancellationStatus {
+  return new CancellationStatus(
+    s.reportCount - (s.myStance === 'cancelled' ? 1 : 0), s.onCount - (s.myStance === 'on' ? 1 : 0), null, s.verdict,
+  );
+}
 
 /** Everything known about one class: the crowd, any verdict, and the module's deadlines. */
 export class LectureModel extends Observable {
@@ -22,6 +29,8 @@ export class LectureModel extends Observable {
   isLoading = false;
   isBusy = false;
   errorText: string | null = null;
+  /** The last load couldn't learn whether the class is on, so `status` may be out of date. */
+  statusUnchecked = false;
   /**
    * Whether this person may decide rather than vote. A cached hint, refreshed on load —
    * the database enforces it, so a stale `true` can only offer a button that comes back 403.
@@ -55,8 +64,10 @@ export class LectureModel extends Observable {
   /** A moderator confirms deadlines for everyone; only an admin may edit someone else's. */
   moderation: Moderation;
 
-  constructor(private readonly services: Services, readonly event: TimetableEvent, known: Deadline[] = []) {
+  constructor(private readonly services: Services, readonly event: TimetableEvent, known: Deadline[] = [], knownStatus: CancellationStatus = CancellationStatus.none) {
     super();
+    // As the timetable had it, so a cancelled class opened with no signal still says so.
+    this.status = knownStatus;
     this.reporterID = services.reporter.current;
     this.completed = new CompletedDeadlines(services.prefs);
     this.details = new DetailsEdits(services, {
@@ -107,14 +118,18 @@ export class LectureModel extends Observable {
     this.isLoading = true;
     this.changed();
     const { cancellations, verdicts, profiles, deadlines, role } = this.services;
-    const verdict = (await verdicts.verdicts([this.eventKey]).catch(() => []))[0] ?? null;
-    const tally = (await cancellations.tallies([this.eventKey]).catch(() => []))[0];
+    // Null is "couldn't ask", never "nothing there": a request that failed keeps what the page
+    // already showed, or a cancelled class would read as on whenever the signal dropped.
+    const [verdictRows, tallyRows] = await Promise.all([
+      verdicts.verdicts([this.eventKey]).catch(() => null),
+      cancellations.tallies([this.eventKey]).catch(() => null),
+    ]);
+    const verdict = verdictRows ? verdictRows[0] ?? null : this.status.verdict;
     // No tally row means nobody has voted — including this student, whose report would
-    // have made one. Resetting is what makes "Undo my report" disappear after a withdrawal,
-    // and a verdict still shows when the report fetch failed.
-    this.status = tally
-      ? new CancellationStatus(tally.reportCount, tally.onCount, tally.myStance, verdict)
-      : new CancellationStatus(0, 0, null, verdict);
+    // have made one. Resetting is what makes "Undo my report" disappear after a withdrawal.
+    const counts = tallyRows ? tallyRows[0] ?? { reportCount: 0, onCount: 0, myStance: null } : this.status;
+    this.status = new CancellationStatus(counts.reportCount, counts.onCount, counts.myStance, verdict);
+    this.statusUnchecked = verdictRows === null || tallyRows === null;
 
     const profile = await profiles.myProfile().catch(() => null);
     if (profile) {
@@ -195,8 +210,18 @@ export class LectureModel extends Observable {
       return Promise.resolve();
     }
     return this.busy(async () => {
-      if (this.status.myStance !== null) await this.services.cancellations.withdraw(this.eventKey, this.reporterID);
-      await this.services.cancellations.submit(makeReport(this.eventKey, this.reporterID, stance));
+      const switching = this.status.myStance !== null;
+      if (switching) {
+        await this.services.cancellations.withdraw(this.eventKey, this.reporterID);
+        this.status = withoutMyReport(this.status);
+      }
+      try {
+        await this.services.cancellations.submit(makeReport(this.eventKey, this.reporterID, stance));
+      } catch (error) {
+        // The old report is already gone, so the page mustn't go on showing it as sent.
+        if (switching) throw userFacing("Your earlier report was taken back, but the new one didn't send. Try again.");
+        throw error;
+      }
     }, "Couldn't send that report.");
   }
 
@@ -231,6 +256,8 @@ export class LectureModel extends Observable {
         this.errorText = errorMessage(error, "Shared, but the details didn't save.");
       }
     } catch (error) {
+      // Taken off again, since the reload can't do it with no signal; if it did land, the reload shows it.
+      this.deadlines = this.deadlines.filter((d) => d.id !== deadline.id);
       this.errorText = errorMessage(error, "Couldn't share that deadline.");
     }
     await this.load();
@@ -288,13 +315,15 @@ export class LectureModel extends Observable {
   }
 
   private async dropThen(deadline: Deadline, work: () => Promise<void>, fallback: string): Promise<void> {
+    const before = this.deadlines;
     this.deadlines = this.deadlines.filter((d) => d.id !== deadline.id);
     this.errorText = null;
     this.changed();
     try {
       await work();
     } catch (error) {
-      // Say so rather than letting the reload quietly put the row back.
+      // Say so, and put the row back here: with no signal the reload can't.
+      this.deadlines = before;
       this.errorText = errorMessage(error, fallback);
     }
     await this.load();

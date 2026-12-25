@@ -45,6 +45,19 @@ describe('Week model', () => {
   const labB = event('EEG1001[1]OC/P2/01', at(2026, 9, 24, 14), at(2026, 9, 24, 17), { id: 'labB' });
   const nextWeek = event('EEG1004[1]OC/L1/01', at(2026, 9, 28, 9), at(2026, 9, 28, 10), { id: 'next' });
 
+  test('a verdict request that fails on its own leaves a cancelled class cancelled', async () => {
+    jest.useFakeTimers({ now: at(2026, 9, 23, 8), doNotFake: ['setTimeout', 'setImmediate', 'nextTick', 'queueMicrotask'] });
+    const { services, model } = await setup([lectureWed]);
+    await services.verdicts.set({ eventKey: CancellationRules.eventKey(lectureWed), state: 'cancelled' }, 'EEG1001', 'u');
+    const m = model();
+    await m.start();
+    await settle();
+    expect(m.status(lectureWed).verdict?.state).toBe('cancelled');
+    services.verdicts.verdicts = async () => { throw new Error('offline'); };
+    await m.refreshCancellations();
+    expect(m.status(lectureWed).verdict?.state).toBe('cancelled');
+  });
+
   test('opens on the current week, loads it and its neighbours, and finds clashes', async () => {
     jest.useFakeTimers({ now: at(2026, 9, 23, 8), doNotFake: ['setTimeout', 'setImmediate', 'nextTick', 'queueMicrotask'] });
     const { source, model } = await setup([lectureWed, labA, labB, nextWeek]);

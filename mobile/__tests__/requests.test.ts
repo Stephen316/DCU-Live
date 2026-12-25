@@ -85,7 +85,7 @@ describe('Supabase requests', () => {
   test('a refused report says so in words', async () => {
     const { fn } = fakeFetch(() => ({ status: 403 }));
     await expect(new SupabaseCancellationStore(await signedInREST(fn)).submit({ eventKey: 'k', reporterID: 'u', stance: 'cancelled', reportedAt: new Date() }))
-      .rejects.toThrow('Report service returned 403.');
+      .rejects.toThrow("You don't have permission to do that.");
   });
 
   test('deadlines come from the public view, floored at today, soonest first', async () => {
@@ -202,7 +202,7 @@ describe('Supabase requests', () => {
     const store = new SupabaseVerdictStore(await signedInREST(fn));
     await store.set({ eventKey: 'k', state: 'moved', roomOverride: 'Q119' }, 'CA106', 'user-1');
     expect(calls[0].headers.Prefer).toBe('resolution=merge-duplicates');
-    expect(calls[0].body).toEqual([{ event_key: 'k', state: 'moved', decided_by: 'user-1', module_key: 'CA106', room_override: 'Q119' }]);
+    expect(calls[0].body).toEqual([{ event_key: 'k', state: 'moved', decided_by: 'user-1', module_key: 'CA106', room_override: 'Q119', note: null, decided_by_label: null, start_override: null }]);
     const read = await store.verdicts(['k', 'k2']);
     expect(read.map((v) => v.state)).toEqual(['cancelled']);
   });
@@ -295,8 +295,8 @@ describe('Supabase requests', () => {
   test('rotation and changes are read signed in or not at all', async () => {
     const { calls, fn } = fakeFetch();
     const anon = await anonREST(fn);
-    await expect(new SupabaseLabRotationStore(anon).version('EEG1')).rejects.toThrow('401');
-    await expect(new SupabaseTimetableChangeStore(anon).changes('EEG1')).rejects.toThrow('401');
+    await expect(new SupabaseLabRotationStore(anon).version('EEG1')).rejects.toThrow("You're signed out");
+    await expect(new SupabaseTimetableChangeStore(anon).changes('EEG1')).rejects.toThrow("You're signed out");
     expect(calls).toHaveLength(0);
   });
 });
@@ -496,6 +496,6 @@ describe('DCU API requests', () => {
 
   test('an error status becomes a readable error', async () => {
     const { fn } = fakeFetch(() => ({ status: 503 }));
-    await expect(new DCUAPIClient(undefined, fn).weekCalendar()).rejects.toThrow('The timetable service returned an error (503).');
+    await expect(new DCUAPIClient(undefined, fn).weekCalendar()).rejects.toThrow("DCU's timetable service is having trouble. Try again in a moment.");
   });
 });

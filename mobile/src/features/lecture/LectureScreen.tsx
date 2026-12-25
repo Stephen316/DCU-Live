@@ -1,7 +1,7 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Platform, StyleSheet, Text, View } from 'react-native';
-import { CANCELLATION_NET_THRESHOLD, CANCELLATION_THRESHOLD, ReportStance, VERDICT_STATES, VerdictState } from '../../core/cancellation';
+import { CANCELLATION_NET_THRESHOLD, CANCELLATION_THRESHOLD, CancellationStatus, ReportStance, VERDICT_STATES, VerdictState } from '../../core/cancellation';
 import {
   CONFIRM_THRESHOLD, Deadline, deadlineKindLabel, DeadlineRules, displayTitle, gradeWeightLabel, isSatInClass,
 } from '../../core/deadline';
@@ -27,10 +27,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
  * are kept visually distinct because they carry different weight: what the university says
  * (times, room, staff), and what other students say (reports, deadlines).
  */
-export function LectureScreen({ event, isClashing, known }: { event: TimetableEvent; isClashing: boolean; known: Deadline[] }) {
+export function LectureScreen({ event, isClashing, known, knownStatus }: {
+  event: TimetableEvent; isClashing: boolean; known: Deadline[]; knownStatus: CancellationStatus;
+}) {
   const services = useServices();
   const theme = useTheme();
-  const model = useModel(useMemo(() => new LectureModel(services, event, known), [services, event, known]));
+  // As it was when the page opened: the page keeps its own copy up to date from there.
+  const [openedWith] = useState(knownStatus);
+  const model = useModel(useMemo(() => new LectureModel(services, event, known, openedWith), [services, event, known, openedWith]));
   const [showingForm, setShowingForm] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   // Read from the model each render, so a deadline deleted from its sheet closes the sheet.
@@ -224,6 +228,7 @@ export function LectureScreen({ event, isClashing, known }: { event: TimetableEv
                     : null,
                 ]}
 
+          {model.statusUnchecked ? <Row><Txt type="caption" color={theme.inkSecondary}>{"Couldn't check for updates, so this may be out of date."}</Txt></Row> : null}
           {/* Every write on this page reports its failure; a refused report must not look like a working one. */}
           {model.errorText ? <Row><Label icon="warning" text={model.errorText} type="caption" color={theme.tint.off} /></Row> : null}
         </Section>

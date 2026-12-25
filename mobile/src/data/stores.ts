@@ -8,7 +8,7 @@ import { Contribution, Contributions } from '../core/contributions';
 import { AccountProfile, makeAccountProfile, parseRole } from '../core/identity';
 import { isoSeconds, parseISO } from '../core/time';
 import { TimetableCategory } from '../core/timetableEvent';
-import { notSignedIn, PostgREST, rows, ServiceError, SupabaseREST, userFacing } from './rest';
+import { notSignedIn, PostgREST, rows, ServiceError, statusMessage, SupabaseREST, userFacing } from './rest';
 import { SignedInUser } from './session';
 import { PrefKey, Prefs } from './storage';
 
@@ -27,7 +27,7 @@ export interface CancellationStore {
 }
 
 export class SupabaseCancellationStore implements CancellationStore {
-  private static readonly describe = (status: number) => `Report service returned ${status}.`;
+  private static readonly describe = statusMessage;
 
   constructor(private readonly rest: SupabaseREST) {}
 
@@ -165,7 +165,7 @@ export interface DeadlineStore {
 }
 
 export class SupabaseDeadlineStore implements DeadlineStore {
-  private static readonly describe = (status: number) => `Deadline service returned ${status}.`;
+  private static readonly describe = statusMessage;
 
   constructor(private readonly rest: SupabaseREST) {}
 
@@ -324,7 +324,7 @@ export class SupabaseDeadlineStore implements DeadlineStore {
   /**
    * A deadline RPC. When the database refuses with its own reason (a `raise exception`, which
    * PostgREST sends as code P0001), that reason is what the student sees: "the due date has
-   * passed" says what to fix, where "Deadline service returned 400." left every refused edit
+   * passed" says what to fix, where a general "that didn't go through" left every refused edit
    * or delete looking as if the button did nothing.
    */
   private async rpc(name: string, args: Record<string, string | number>): Promise<unknown> {
@@ -352,7 +352,7 @@ const DEADLINE_REFUSALS: Record<string, string> = {
 /**
  * The student's sentence for a PostgREST error body, or null when it isn't one of the
  * database's deliberate refusals (a 401, a timeout page, a constraint name), which keep the
- * plain "returned 400" wording rather than show internals.
+ * general wording rather than show internals.
  */
 export function deadlineRefusal(body: string): string | null {
   let parsed: unknown;
@@ -572,7 +572,7 @@ export class SupabaseVerdictStore implements VerdictStore {
   private static readonly describe = (status: number) =>
     status === 401 || status === 403
       ? "You don't have permission to decide this."
-      : `The verdict service returned ${status}.`;
+      : statusMessage(status);
 
   constructor(private readonly rest: SupabaseREST) {}
 
@@ -601,16 +601,18 @@ export class SupabaseVerdictStore implements VerdictStore {
   }
 
   async set(verdict: EventVerdict, moduleKey: string, decidedBy: string): Promise<void> {
-    const row: Record<string, string> = {
+    // Every field, blank ones too: the upsert leaves any column it isn't sent as it was, so
+    // "cancelled" posted over "moved" would keep the old room, note and signature.
+    const row: Record<string, string | null> = {
       event_key: verdict.eventKey,
       state: verdict.state,
       decided_by: decidedBy,
       module_key: moduleKey,
+      note: verdict.note ?? null,
+      room_override: verdict.roomOverride ?? null,
+      decided_by_label: verdict.decidedByLabel ?? null,
+      start_override: verdict.startOverride ? isoSeconds(verdict.startOverride) : null,
     };
-    if (verdict.note != null) row.note = verdict.note;
-    if (verdict.roomOverride != null) row.room_override = verdict.roomOverride;
-    if (verdict.decidedByLabel != null) row.decided_by_label = verdict.decidedByLabel;
-    if (verdict.startOverride) row.start_override = isoSeconds(verdict.startOverride);
     // Changing your mind must replace the row, not fail on its primary key.
     await this.rest.json('POST', '/rest/v1/event_verdicts', SupabaseVerdictStore.describe, {
       prefer: 'resolution=merge-duplicates',
@@ -658,7 +660,7 @@ export interface ProfileStore {
 }
 
 export class SupabaseProfileStore implements ProfileStore {
-  private static readonly describe = (status: number) => `The server returned ${status}.`;
+  private static readonly describe = statusMessage;
 
   constructor(private readonly rest: SupabaseREST) {}
 
