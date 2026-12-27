@@ -55,6 +55,23 @@ export class DeadlinesModel extends Observable {
    * overlap, and an older answer landing last would put back a shorter list.
    */
   private loadRequest = 0;
+  private warmedUntil = 0;
+  voteFailure: { id: string; message: string } | null = null;
+  private pendingVotes = new Map<string, DeadlineStanding>();
+
+  // Only reuse a speculative read for the immediately following visit. Explicit reloads
+  // (especially after a write) always go to the server.
+  prefetch(modules: string[], known: Deadline[]): void {
+    if (!modules.length || this.isLoading || (modules === this.modules && Date.now() < this.warmedUntil)) return;
+    void this.load(modules, known);
+    this.warmedUntil = Date.now() + 10_000;
+  }
+
+  visit(modules: string[], known: Deadline[]): void {
+    const warm = modules === this.modules && Date.now() < this.warmedUntil && !this.errorText;
+    this.warmedUntil = 0;
+    if (!warm) void this.load(modules, known);
+  }
   private all: Deadline[] = [];
   private allPast: Deadline[] = [];
   private readonly reporterID: string;
@@ -129,7 +146,7 @@ export class DeadlinesModel extends Observable {
   }
 
   standing(deadline: Deadline): DeadlineStanding {
-    return this.standings.get(deadline.id) ?? DeadlineStanding.none;
+    return this.pendingVotes.get(deadline.id) ?? this.standings.get(deadline.id) ?? DeadlineStanding.none;
   }
 
   /**
@@ -138,6 +155,7 @@ export class DeadlinesModel extends Observable {
    * the tab never sits on a spinner for a list the app already has.
    */
   async load(modules: string[], known: Deadline[] = []): Promise<void> {
+    this.warmedUntil = 0;
     const request = ++this.loadRequest;
     this.modules = modules;
     if (modules.length === 0) {
@@ -160,13 +178,17 @@ export class DeadlinesModel extends Observable {
     try {
       // Past is asked for alongside, and a failure there only keeps the Past list it had:
       // what's still to hand in matters more than what's gone.
-      const [all, past] = await Promise.all([
-        this.services.deadlines.deadlinesForModules(modules),
-        this.services.deadlines.pastDeadlinesForModules(modules).catch(() => null),
-      ]);
+      const history = this.services.deadlines.pastDeadlinesForModules(modules).catch(() => null);
+      const all = await this.services.deadlines.deadlinesForModules(modules);
+      if (request !== this.loadRequest) return;
+      this.errorText = null;
+      this.all = all;
+      this.regroup();
+      // Show upcoming work immediately, but don't declare the list empty before Past arrives.
+      if (!this.isEmpty) this.changed();
+      const past = await history;
       if (request !== this.loadRequest) return;
       this.hasLoaded = true;
-      this.all = all;
       if (past) this.allPast = past;
       this.regroup();
       // The list is shown now; how many confirmed each one fills in when it comes.
@@ -211,20 +233,49 @@ export class DeadlinesModel extends Observable {
     this.changed();
   }
 
-  toggleConfirmation(deadline: Deadline): Promise<void> {
-    return this.act(async () => {
-      if (this.standing(deadline).confirmedByMe) await this.services.deadlines.unconfirm(deadline.id, this.reporterID);
-      else await this.services.deadlines.confirm(deadline.id, this.reporterID);
-    }, "Couldn't send that.");
+  voting(deadline: Deadline): boolean {
+    return this.pendingVotes.has(deadline.id);
   }
 
-  /** "The details are wrong", or taking that back. The server withdraws a confirmation it replaces. */
+  toggleConfirmation(deadline: Deadline): Promise<void> {
+    return this.vote(deadline, 'confirm');
+  }
+
   toggleDispute(deadline: Deadline): Promise<void> {
     if (this.isMine(deadline)) return Promise.resolve();
-    return this.act(async () => {
-      if (this.standing(deadline).disputedByMe) await this.services.deadlines.withdrawReport(deadline.id);
-      else await this.services.deadlines.report(deadline.id, 'wrong');
-    }, "Couldn't send that.");
+    return this.vote(deadline, 'dispute');
+  }
+
+  private async vote(deadline: Deadline, side: 'confirm' | 'dispute'): Promise<void> {
+    if (this.voting(deadline)) return;
+    const { id } = deadline;
+    const before = this.standing(deadline);
+    const confirm = side === 'confirm' && !before.confirmedByMe;
+    const dispute = side === 'dispute' && !before.disputedByMe;
+    const next = new DeadlineStanding(
+      before.confirmCount + Number(confirm) - Number(before.confirmedByMe), confirm,
+      before.disputeCount + Number(dispute) - Number(before.disputedByMe), dispute,
+    );
+    // Keep the pending choice over any older refresh. Removing it on failure reveals
+    // the latest server value immediately, even when the network is offline.
+    this.voteFailure = null;
+    this.pendingVotes.set(id, next);
+    this.changed();
+    const store = this.services.deadlines;
+    try {
+      if (confirm) await store.confirm(id, this.reporterID);
+      else if (dispute) await store.report(id, 'wrong');
+      else if (side === 'confirm') await store.unconfirm(id, this.reporterID);
+      else await store.withdrawReport(id);
+      this.standings.set(id, next);
+    } catch (error) {
+      this.voteFailure = { id, message: errorMessage(error, "Couldn't send that.") };
+      return;
+    } finally {
+      this.pendingVotes.delete(id);
+      this.changed();
+    }
+    await this.reload();
   }
 
   /**

@@ -238,6 +238,41 @@ describe('The deadlines tab', () => {
   const due = makeDeadline({ moduleKey: 'EEG1001', title: 'Lab report', due: soon(3), kind: 'labReport', submitterID: 'x' });
   const other = makeDeadline({ moduleKey: 'EEG9999', title: 'Not mine', due: soon(4), kind: 'other', submitterID: 'x' });
 
+  test('hover and focus share one request and upcoming work appears before history', async () => {
+    const services = await createServices({ kv: new MemoryKV(), secrets: { get: async () => null, set: async () => {}, remove: async () => {} }, env: {} });
+    const upcoming = jest.spyOn(services.deadlines, 'deadlinesForModules').mockResolvedValue([due]);
+    let release!: () => void;
+    jest.spyOn(services.deadlines, 'pastDeadlinesForModules').mockImplementation(() => new Promise((resolve) => {
+      release = () => resolve([]);
+    }));
+    const model = new DeadlinesModel(services);
+    const modules = ['EEG1001'];
+    model.prefetch(modules, []);
+    model.visit(modules, []);
+    await settle();
+    expect(upcoming).toHaveBeenCalledTimes(1);
+    expect(model.total).toBe(1);
+    expect(model.isLoading).toBe(true);
+    release();
+    await settle();
+    expect(model.isLoading).toBe(false);
+  });
+
+  test('a failed vote rolls back immediately and rapid taps only write once', async () => {
+    const services = await createServices({ kv: new MemoryKV(), secrets: { get: async () => null, set: async () => {}, remove: async () => {} }, env: {} });
+    const send = jest.spyOn(services.deadlines, 'confirm').mockRejectedValue(new Error('Offline'));
+    const model = new DeadlinesModel(services);
+    const saving = model.toggleConfirmation(due);
+    void model.toggleConfirmation(due);
+    expect(model.standing(due).confirmedByMe).toBe(true);
+    expect(model.standing(due).confirmCount).toBe(1);
+    expect(send).toHaveBeenCalledTimes(1);
+    await saving;
+    expect(model.standing(due).confirmedByMe).toBe(false);
+    expect(model.voting(due)).toBe(false);
+    expect(model.voteFailure?.id).toBe(due.id);
+  });
+
   test("shows what the timetable already has for the student's modules while it asks", async () => {
     const services = await createServices({ kv: new MemoryKV(), secrets: { get: async () => null, set: async () => {}, remove: async () => {} }, env: {} });
     let answer: (d: typeof due[]) => void = () => undefined;
