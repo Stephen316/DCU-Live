@@ -244,10 +244,10 @@ export class WeekModel extends Observable {
     return this.weeks[this.weekIndex] ?? null;
   }
 
-  /** The campus shared by every located class this week — null if they span campuses. */
+  /** Every known campus represented in the selected week; no label for unlocated classes. */
   get campusName(): string | null {
     const campuses = new Set(this.events.flatMap((e) => parsedLocations(e).flatMap((l) => (l.campus ? [l.campus] : []))));
-    return campuses.size === 1 ? campusName([...campuses][0]) : null;
+    return campuses.size > 0 ? [...campuses].map(campusName).sort().join(' · ') : null;
   }
 
   /** Current week's events grouped by calendar day. */
