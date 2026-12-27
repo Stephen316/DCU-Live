@@ -59,10 +59,25 @@ interface Notice {
   path: string;
 }
 
+/**
+ * Compares the two in time that doesn't depend on where they first differ, so the key can't be
+ * guessed a character at a time from how long a refusal takes. Both are hashed first, which
+ * makes them the same length without saying how long the key is.
+ */
+async function sameSecret(given: string, expected: string): Promise<boolean> {
+  const digest = async (text: string) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+  const [a, b] = await Promise.all([digest(given), digest(expected)]);
+  let difference = 0;
+  for (let i = 0; i < a.length; i++) difference |= a[i] ^ b[i];
+  return difference === 0;
+}
+
 Deno.serve(async (req) => {
   // Trimmed: a key pasted from Terminal can carry its line break into the secret.
   const key = Deno.env.get('PUSH_FUNCTION_KEY')?.trim();
-  if (!key || req.headers.get('Authorization') !== `Bearer ${key}`) return new Response('not allowed', { status: 401 });
+  if (!key || !(await sameSecret(req.headers.get('Authorization') ?? '', `Bearer ${key}`))) {
+    return new Response('not allowed', { status: 401 });
+  }
   if (new URL(req.url).searchParams.has('check')) return Response.json(checkKeys());
 
   const started = Date.now();
