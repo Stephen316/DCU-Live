@@ -72,7 +72,7 @@ export function CompletionSweep({ progress }: { progress: Animated.Value }) {
  * and so hidden).
  */
 export function DeadlineSheet({
-  deadline, moduleName, standing, isMine, moderation, completed, actions, detailsProblem, detailsReported, onClose,
+  deadline, moduleName, standing, isMine, moderation, completed, actions, voting, voteError, detailsProblem, detailsReported, onClose,
 }: {
   /** Null closes it. */
   deadline: Deadline | null;
@@ -82,6 +82,8 @@ export function DeadlineSheet({
   moderation: Moderation;
   completed: boolean;
   actions: DeadlineActions;
+  voting?: boolean;
+  voteError?: string | null;
   /** Why the last save of the details didn't stick. */
   detailsProblem: string | null;
   detailsReported: boolean;
@@ -148,7 +150,7 @@ export function DeadlineSheet({
           />
         </Section>
 
-        <Section header="Is it right?">
+        <Section header="Is it right?" footer={voteError ?? undefined}>
           <Row>
             {d.isPrivate ? (
               <Label icon="hide" text="Only you can see this" type="subheadline" color={theme.inkSecondary} />
@@ -170,18 +172,18 @@ export function DeadlineSheet({
           ) : null}
           {!isMine && !moderation.canVerify && !d.isPrivate ? (
             shown.standing.disputedByMe ? (
-              <ActionRow title="It's right after all" icon="confirmed" tint={done} onPress={actions.onConfirm} />
+              <ActionRow title="It's right after all" icon="confirmed" tint={done} disabled={voting} onPress={actions.onConfirm} />
             ) : (
               <ActionRow
                 title={shown.standing.confirmedByMe ? 'You confirmed it — tap to take back' : 'This is right'}
                 icon="confirmed"
                 tint={done}
-                onPress={actions.onConfirm}
+                disabled={voting} onPress={actions.onConfirm}
               />
             )
           ) : null}
           {!isMine && !d.isPrivate && !shown.standing.disputedByMe ? (
-            <ActionRow title="The date or details are wrong" icon="warning" tint={theme.tint.off} onPress={actions.onDispute} />
+            <ActionRow title="The date or details are wrong" icon="warning" tint={theme.tint.off} disabled={voting} onPress={actions.onDispute} />
           ) : null}
         </Section>
 

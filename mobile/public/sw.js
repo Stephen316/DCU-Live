@@ -61,7 +61,7 @@ async function save(pageResponse) {
   const files = await filesFor(pageText, cache);
   if (!files) return;
   await cache.put(new URL(files.entry, ROOT).href, files.code);
-  for (const path of [...files.paths, 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'favicon.ico']) {
+  for (const path of [...files.paths, 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-192-dark.png', 'favicon.ico']) {
     const url = new URL(path, ROOT).href;
     if (await cache.match(url)) continue;
     const response = await (BUILT.test(path) ? fetchBuilt(url) : fetch(url)).catch(() => null);

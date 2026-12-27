@@ -14,6 +14,21 @@
     <!-- The app repaints these from its own theme once it loads; this covers the first frame. -->
     <meta name="theme-color" content="#131316" />
     <script>
+      // Match the saved theme before the first paint, even if it overrides the device.
+      let appearance;
+      try { appearance = localStorage.getItem('pref:appearance'); } catch {}
+      const darkBoot = appearance === 'dark' ||
+        (appearance !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.boot = darkBoot ? 'dark' : 'light';
+      document.querySelector('meta[name="theme-color"]').content = darkBoot ? '#131316' : '#f6f5fb';
+      const icon = document.createElement('link');
+      icon.rel = 'preload';
+      icon.as = 'image';
+      icon.id = 'boot-icon';
+      icon.href = (location.pathname.startsWith('/app/') ? '/app/' : '/') +
+        (darkBoot ? 'icon-192-dark.png' : 'icon-192.png');
+      document.head.append(icon);
+
       // The app is served from a sub-path on GitHub Pages and Expo's template has no base-path
       // placeholder, so the links above are relative. This page only ever loads at the app's
       // root, but the router then moves the URL (/app/class/…), and a relative link would
@@ -23,16 +38,11 @@
     <!-- The `react-native-web` recommended style reset: https://necolas.github.io/react-native-web/docs/setup/#root-element -->
     <style id="expo-reset">
       /* These styles make the body full-height */
-      html,
-      body {
+      html { --canvas: #f6f5fb; }
+      html[data-boot="dark"] { --canvas: #131316; }
+      html, body {
         height: 100%;
-        background-color: #f6f5fb;
-      }
-      @media (prefers-color-scheme: dark) {
-        html,
-        body {
-          background-color: #131316;
-        }
+        background-color: var(--canvas);
       }
       /* These styles disable body scrolling if you are using <ScrollView> */
       body {
@@ -50,12 +60,7 @@
         display: flex;
         position: fixed;
         inset: 0;
-        background-color: #f6f5fb;
-      }
-      @media (prefers-color-scheme: dark) {
-        #root {
-          background-color: #131316;
-        }
+        background-color: var(--canvas);
       }
       /*
         The loading screen, shown while the app's code downloads; the app draws over it when it
@@ -68,9 +73,6 @@
         align-items: center;
         justify-content: center;
         gap: 16px;
-      }
-      .boot picture {
-        display: flex;
       }
       .boot img {
         width: 88px;
@@ -85,11 +87,9 @@
         border-top-color: #55526b;
         animation: boot-spin 0.8s linear infinite;
       }
-      @media (prefers-color-scheme: dark) {
-        .boot .spin {
-          border-color: rgba(174, 178, 196, 0.25);
-          border-top-color: #b4b1c7;
-        }
+      html[data-boot="dark"] .boot .spin {
+        border-color: rgba(174, 178, 196, 0.25);
+        border-top-color: #b4b1c7;
       }
       @media (prefers-reduced-motion: reduce) {
         .boot .spin {
@@ -126,10 +126,8 @@
     <!-- The root element for your Expo app. -->
     <div id="root">
       <div class="boot" role="progressbar" aria-label="Loading">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="./icon-192-dark.png" />
-          <img src="./icon-192.png" alt="" onerror="this.style.visibility = 'hidden'" />
-        </picture>
+        <img width="88" height="88" alt="" onerror="this.style.visibility = 'hidden'" />
+        <script>document.querySelector('.boot img').src = document.getElementById('boot-icon').href;</script>
         <div class="spin"></div>
       </div>
     </div>

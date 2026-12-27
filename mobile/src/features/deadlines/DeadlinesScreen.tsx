@@ -1,12 +1,13 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Deadline, deadlineSectionTitle, DeadlineRules, displayTitle, PAST_DEADLINE_DAYS } from '../../core/deadline';
 import { startOfWeek } from '../../core/time';
-import { useModel, useNow, useServices } from '../../state/hooks';
+import { useModel, useNow } from '../../state/hooks';
 import { useWeekModel } from '../../state/root';
 import { EmptyState, Icon, InlineAction, Label, ListScroll, PillButton, Row, ScreenHeader, Section, Txt } from '../../ui/components';
 import { choiceKeys, StatusMessage } from '../../ui/accessibility';
+import { useReadRetry } from '../../ui/useReadRetry';
 import { LoadingScreen } from '../../ui/LoadingScreen';
 import { DropdownMenu } from '../../ui/DropdownMenu';
 import { useTabBarClearance } from '../../ui/floatingBar';
@@ -14,7 +15,7 @@ import { CardSwap } from '../../ui/CardSwap';
 import { Desktop, elevation, Space, useTheme, withAlpha } from '../../ui/theme';
 import { DeadlineCard } from './DeadlineCard';
 import { DeadlineForm, DeadlineSheet } from './DeadlineRows';
-import { DeadlinesModel } from './DeadlinesModel';
+import { useDeadlinesTab } from './DeadlinesTab';
 import { useTutorial, useTutorialTarget } from '../tutorial/Tutorial';
 
 /**
@@ -24,9 +25,8 @@ import { useTutorial, useTutorialTarget } from '../tutorial/Tutorial';
 export function DeadlinesScreen() {
   const theme = useTheme();
   const clearance = useTabBarClearance();
-  const services = useServices();
   const week = useModel(useWeekModel());
-  const model = useModel(useMemo(() => new DeadlinesModel(services), [services]));
+  const model = useModel(useDeadlinesTab());
   /** Modules to ask about, from the timetable that's already loaded. */
   const modules = week.loadedModuleKeys;
 
@@ -36,7 +36,7 @@ export function DeadlinesScreen() {
   useFocusEffect(
     useCallback(() => {
       // What the timetable already fetched for its outlines fills the tab while this asks.
-      void model.load(modules, week.deadlines);
+      model.visit(modules, week.deadlines);
     }, [model, modules, week]),
   );
   // The tutorial has the student open this tab.
@@ -139,6 +139,11 @@ export function DeadlinesScreen() {
     </>
   );
 
+  const { retry, busy, countdown } = useReadRetry(
+    !!model.errorText && !model.isLoading && model.isEmpty && modules.length > 0,
+    useCallback(() => model.reload(), [model]),
+  );
+
   if (modules.length > 0 && model.isInitialLoad) {
     return (
       <View style={[styles.fill, { backgroundColor: theme.canvas }]}>
@@ -158,8 +163,8 @@ export function DeadlinesScreen() {
         <EmptyState
           icon="offline"
           title="Couldn't load deadlines"
-          message={model.errorText}
-          action={<InlineAction title="Try again" onPress={() => void model.reload()} />}
+          message={model.errorText + countdown}
+          action={<InlineAction title={busy ? "Retrying…" : "Try again"} disabled={busy || model.isLoading} onPress={retry} />}
         />
       </View>
     );
@@ -286,6 +291,8 @@ export function DeadlinesScreen() {
       <DeadlineSheet
         deadline={open}
         moduleName={open ? week.moduleName(open.moduleKey) : ''}
+        voting={!!open && model.voting(open)}
+        voteError={model.voteFailure && model.voteFailure.id === open?.id ? model.voteFailure.message : null}
         standing={open ? model.standing(open) : null}
         isMine={open ? model.isMine(open) : false}
         moderation={model.moderation}

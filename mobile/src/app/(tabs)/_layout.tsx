@@ -1,5 +1,6 @@
 import { Tabs } from 'expo-router';
 import { Platform, View } from 'react-native';
+import { DeadlinesProvider } from '../../features/deadlines/DeadlinesTab';
 import { TabBar } from '../../features/week/TabBar';
 import { Icon } from '../../ui/components';
 import { DesktopRail, useDesktopRail, useRailBalance, useWeekFirst } from '../../ui/floatingBar';
@@ -14,6 +15,10 @@ const WEEK_ROUTES = new Set(['index', 'week']);
  * tab: there the first tab is the week and the separate week tab is left off the bar.
  */
 export default function TabsLayout() {
+  return <DeadlinesProvider><TabScreens /></DeadlinesProvider>;
+}
+
+function TabScreens() {
   const weekFirst = useWeekFirst();
   const rail = useDesktopRail();
   const balance = useRailBalance();

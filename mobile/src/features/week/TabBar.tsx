@@ -1,3 +1,5 @@
+import { useWeekModel } from '../../state/root';
+import { useDeadlinesTab } from '../deadlines/DeadlinesTab';
 import { Tabs } from 'expo-router';
 import { ComponentProps, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, LayoutChangeEvent, Linking, PanResponder, Platform, Pressable, StyleProp, StyleSheet, TextStyle, View, ViewStyle } from 'react-native';
@@ -13,7 +15,14 @@ type TabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>
 
 /** The tabs along the bottom on a phone, or down the right edge of a desktop-wide window. */
 export function TabBar(props: TabBarProps) {
-  return useDesktopRail() ? <RailTabBar {...props} /> : <BottomTabBar {...props} />;
+  const week = useWeekModel();
+  const deadlines = useDeadlinesTab();
+  const warm = (index: number) => {
+    if (index === props.state.index || props.state.routes[index].name !== 'deadlines') return;
+    deadlines.prefetch(week.loadedModuleKeys, week.deadlines);
+  };
+  const Bar = useDesktopRail() ? RailTabBar : BottomTabBar;
+  return <Bar {...props} warm={warm} />;
 }
 
 /**
@@ -38,7 +47,7 @@ const RAIL_ORDER = ['account', 'week', 'index', 'deadlines'];
  * its violet disc. Each tab is only an icon; resting the cursor on one brings up its name in a
  * small bubble to its left.
  */
-function RailTabBar(props: TabBarProps) {
+function RailTabBar(props: TabBarProps & { warm: (index: number) => void }) {
   const { state, descriptors, navigation } = props;
   const theme = useTheme();
   const rank = (i: number) => {
@@ -86,7 +95,8 @@ function RailTabBar(props: TabBarProps) {
               key={route.key}
               ref={tutorialRefs[route.name]}
               onPress={() => go(i)}
-              onHoverIn={() => setHovered(i)}
+              onHoverIn={() => { setHovered(i); props.warm(routeIndex); }}
+              onFocus={() => props.warm(routeIndex)}
               onHoverOut={() => setHovered((h) => (h === i ? null : h))}
               accessibilityRole="tab"
               {...choiceKeys(isSelected)}
@@ -165,7 +175,7 @@ function RailTooltip({ name }: { name: string }) {
  * landing on whichever tab it's released nearer. The pill casts no shadow; it stands off the
  * screen by being white on the grey, and behind it the screen fades into the haze.
  */
-function BottomTabBar(props: TabBarProps) {
+function BottomTabBar(props: TabBarProps & { warm: (index: number) => void }) {
   const { state, descriptors, navigation, insets } = props;
   const theme = useTheme();
   const [width, setWidth] = useState(0);
@@ -274,6 +284,9 @@ function BottomTabBar(props: TabBarProps) {
               <Pressable
                 key={route.key}
                 ref={tutorialRefs[route.name]}
+                onHoverIn={() => props.warm(routeIndex)}
+                onFocus={() => props.warm(routeIndex)}
+                onPressIn={() => props.warm(routeIndex)}
                 onPress={() => go(i)}
                 accessibilityRole="tab"
                 {...choiceKeys(position === i)}
