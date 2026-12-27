@@ -1,11 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { displayTitle } from '../../core/deadline';
+import { Deadline, deadlineKindLabel, displayTitle } from '../../core/deadline';
 import {
   addDays, formatTime, formatWeekdayDayMonthTime, formatWeekdayDayMonth,
   isSameDay, isToday, isTomorrow, startOfDay, startOfWeek,
 } from '../../core/time';
-import { useJournal } from '../journal/useJournal';
 import { useModel, useNow } from '../../state/hooks';
 import { useWeekModel } from '../../state/root';
 import { TimetableEvent, shortTitleOf } from '../../core/timetableEvent';
@@ -13,14 +12,12 @@ import { DayPage } from './DayPage';
 import { BarButton, Sheet, Txt } from '../../ui/components';
 import { deadlineTint } from '../../ui/meaning';
 import { Radius, Space, useTheme } from '../../ui/theme';
-import { buildJournalEntries, JournalDeadlineEntry } from '../journal/journalData';
 
 /** Deadlines for the selected week, displayed inline as a content-sized list. */
 export function DeadlinesWidget({ onSelect }: { onSelect: (event: TimetableEvent) => void }) {
   const theme = useTheme();
   const now = useNow();
   const week = useModel(useWeekModel());
-  const [storedItems] = useJournal();
   const [picked, setPicked] = useState<Date | null>(null);
   const day = picked ?? now;
   const weekFor = (date: Date) => week.weeks.find((w) => isSameDay(startOfWeek(w.firstDay), startOfWeek(date)));
@@ -30,17 +27,17 @@ export function DeadlinesWidget({ onSelect }: { onSelect: (event: TimetableEvent
   const events = selectedWeek && week.eventsByWeekNumber.get(selectedWeek.number);
 
   const allEntries = useMemo(
-    () => buildJournalEntries(week.deadlines, storedItems),
-    [week.deadlines, storedItems],
+    () => [...week.deadlines].sort((a, b) => a.due.getTime() - b.due.getTime()),
+    [week.deadlines],
   );
 
   const todayEntries = useMemo(
-    () => allEntries.filter((e) => isToday(e.deadline.due, now)),
+    () => allEntries.filter((e) => isToday(e.due, now)),
     [allEntries, now],
   );
 
   const tomorrowEntries = useMemo(
-    () => allEntries.filter((e) => isTomorrow(e.deadline.due, now)),
+    () => allEntries.filter((e) => isTomorrow(e.due, now)),
     [allEntries, now],
   );
 
@@ -53,8 +50,8 @@ export function DeadlinesWidget({ onSelect }: { onSelect: (event: TimetableEvent
   const thisWeekEntries = useMemo(
     () =>
       allEntries.filter((e) => {
-        const t = e.deadline.due.getTime();
-        return t >= weekWindow.start.getTime() && t < weekWindow.end.getTime() && !isToday(e.deadline.due, now) && !isTomorrow(e.deadline.due, now);
+        const t = e.due.getTime();
+        return t >= weekWindow.start.getTime() && t < weekWindow.end.getTime() && !isToday(e.due, now) && !isTomorrow(e.due, now);
       }),
     [allEntries, weekWindow, now],
   );
@@ -103,10 +100,10 @@ export function DeadlinesWidget({ onSelect }: { onSelect: (event: TimetableEvent
               <View style={styles.compactList}>
                 {todayEntries.map((entry) => (
                   <CompactDeadlineItem
-                    key={entry.deadline.id}
+                    key={entry.id}
                     entry={entry}
-                    moduleName={moduleNameOf(entry.deadline.moduleKey)}
-                    timeText={formatTime(entry.deadline.due)}
+                    moduleName={moduleNameOf(entry.moduleKey)}
+                    timeText={formatTime(entry.due)}
                   />
                 ))}
               </View>
@@ -125,10 +122,10 @@ export function DeadlinesWidget({ onSelect }: { onSelect: (event: TimetableEvent
               <View style={styles.compactList}>
                 {tomorrowEntries.map((entry) => (
                   <CompactDeadlineItem
-                    key={entry.deadline.id}
+                    key={entry.id}
                     entry={entry}
-                    moduleName={moduleNameOf(entry.deadline.moduleKey)}
-                    timeText={formatTime(entry.deadline.due)}
+                    moduleName={moduleNameOf(entry.moduleKey)}
+                    timeText={formatTime(entry.due)}
                   />
                 ))}
               </View>
@@ -151,7 +148,7 @@ export function DeadlinesWidget({ onSelect }: { onSelect: (event: TimetableEvent
             </View>
             <View style={styles.compactList}>
               {thisWeekEntries.map((entry) => (
-                <CompactDeadlineItem key={entry.deadline.id} entry={entry} moduleName={moduleNameOf(entry.deadline.moduleKey)} timeText={formatTime(entry.deadline.due)} dateText={formatWeekdayDayMonthTime(entry.deadline.due)} />
+                <CompactDeadlineItem key={entry.id} entry={entry} moduleName={moduleNameOf(entry.moduleKey)} timeText={formatTime(entry.due)} dateText={formatWeekdayDayMonthTime(entry.due)} />
               ))}
             </View>
           </View>
@@ -168,27 +165,27 @@ function CompactDeadlineItem({
   timeText,
   dateText,
 }: {
-  entry: JournalDeadlineEntry;
+  entry: Deadline;
   moduleName: string;
   timeText: string;
   dateText?: string;
 }) {
   const theme = useTheme();
-  const tint = deadlineTint(entry.deadline.kind, theme);
+  const tint = deadlineTint(entry.kind, theme);
   return (
     <View style={[styles.compactItem, { backgroundColor: theme.canvas, borderColor: theme.separator }]}>
       <View style={[styles.compactAccentBar, { backgroundColor: tint }]} />
       <View style={styles.compactBody}>
         <View style={styles.compactTopRow}>
           <Txt type="footnote" style={[styles.semibold, styles.compactTitle]} numberOfLines={2}>
-            {entry.isManual ? entry.deadline.title : displayTitle(entry.deadline)}
+            {displayTitle(entry)}
           </Txt>
           <Txt type="caption2" color={theme.inkSecondary} style={styles.tabular}>
             {timeText}
           </Txt>
         </View>
         <Txt type="caption2" color={theme.inkSecondary} numberOfLines={2}>
-          {moduleName} · {entry.typeLabel}
+          {moduleName} · {deadlineKindLabel(entry.kind)}
         </Txt>
         {dateText ? <Txt type="caption2" color={theme.inkSecondary}>{dateText}</Txt> : null}
       </View>
