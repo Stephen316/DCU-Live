@@ -53,10 +53,13 @@ export default function RootLayout() {
   );
 }
 
-/** The loading screen before the saved appearance has been read: the phone's setting, as the web page's own does. */
+/** Carry the page's launch theme through to hydration. */
 function BootScreen() {
+  const system = useColorScheme();
+  const scheme = Platform.OS === 'web' && typeof document !== 'undefined'
+    ? document.documentElement.dataset.boot ?? system : system;
   return (
-    <ThemeContext.Provider value={useColorScheme() === 'dark' ? dark : light}>
+    <ThemeContext.Provider value={scheme === 'dark' ? dark : light}>
       <LoadingScreen />
     </ThemeContext.Provider>
   );

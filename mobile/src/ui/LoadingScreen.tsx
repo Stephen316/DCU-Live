@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, ImageSourcePropType, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Image, ImageSourcePropType, Platform, StyleSheet, View } from 'react-native';
 import { AsciiWake } from './AsciiWake';
 import { Txt } from './components';
 import { isNewUI } from './newUI';
@@ -27,6 +27,8 @@ export function LoadingScreen({ caption, slowCaption }: { caption?: string; slow
     return () => clearTimeout(timer);
   }, [slowCaption]);
 
+  const bootIcon = Platform.OS === 'web' && typeof document !== 'undefined' && document.documentElement.dataset.boot === theme.scheme
+    ? document.querySelector<HTMLLinkElement>('#boot-icon')?.href : undefined;
   const said = slow && slowCaption ? slowCaption : caption;
   return (
     <View
@@ -36,7 +38,7 @@ export function LoadingScreen({ caption, slowCaption }: { caption?: string; slow
       accessibilityLabel={said ?? 'Loading'}
       accessibilityLiveRegion="polite"
     >
-      <Image source={theme.scheme === 'dark' ? iconDark : icon} style={styles.icon} accessibilityIgnoresInvertColors />
+      <Image source={bootIcon ? { uri: bootIcon } : theme.scheme === 'dark' ? iconDark : icon} style={styles.icon} accessibilityIgnoresInvertColors />
       {/* The boot screen (no caption) matches the web page's own spinner; later loads get the wake. */}
       {isNewUI() && caption ? <AsciiWake /> : <ActivityIndicator color={theme.inkSecondary} />}
       {said ? (
