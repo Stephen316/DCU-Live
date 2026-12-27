@@ -41,7 +41,7 @@ no network or account — the quickest way to check a screen.
 Run the same checks CI runs:
 
 ```bash
-scripts/ci.sh mobile   # type-check, lint, unit tests, full bundle
+scripts/ci.sh mobile   # type-check, lint, unit tests, bundle size and browser tests (requires Chrome)
 scripts/ci.sh web      # console lint and production build
 ```
 

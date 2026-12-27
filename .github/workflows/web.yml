@@ -1,6 +1,4 @@
-# Production build of the console, which also type-checks every file, through the same
-# script as a local run: scripts/ci.sh web. Needs no secrets: every page that reads
-# Supabase is server-rendered on demand, so the build never calls it.
+# Console pages read Supabase at request time, so CI can use placeholder values.
 name: Web
 
 on:
@@ -42,4 +40,9 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
         working-directory: web
-      - run: scripts/ci.sh web
+      - name: Lint console
+        run: npm run lint
+        working-directory: web
+      - name: Build and type-check console
+        run: npm run build
+        working-directory: web

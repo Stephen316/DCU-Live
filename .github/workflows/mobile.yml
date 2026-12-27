@@ -1,6 +1,3 @@
-# Type-checks, lints, tests and bundles the Expo app, through the same script as a local
-# run: scripts/ci.sh mobile. Needs no secrets: without Supabase config the app builds with
-# its on-device fallbacks, and the bundle never calls the network.
 name: Mobile
 
 on:
@@ -26,6 +23,17 @@ concurrency:
 
 jobs:
   check:
+    name: ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Types, lint and unit tests
+            script: ci:check
+          - label: Production bundle and size limits
+            script: ci:bundle
+          - label: Chrome navigation and offline launch
+            script: ci:browser
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -39,4 +47,13 @@ jobs:
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci
         working-directory: mobile
-      - run: scripts/ci.sh mobile
+      - run: npm run ${{ matrix.script }}
+        working-directory: mobile
+      - name: Save browser screenshots on failure
+        if: failure() && matrix.script == 'ci:browser'
+        uses: actions/upload-artifact@v4
+        with:
+          name: chrome-screenshots
+          path: build/ci/screenshots
+          retention-days: 7
+          if-no-files-found: ignore
