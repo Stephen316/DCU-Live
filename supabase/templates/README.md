@@ -3,12 +3,12 @@
 Supabase stores these in the dashboard, not in the repo — the files here are the source of
 truth to paste from, review in a diff, and rebuild from if the project is ever recreated.
 
-Paste into **Authentication → Emails** on project `pkytnujhwjxudtrudihu` (DCU Timetables):
+Paste into **Authentication → Emails** on project `pkytnujhwjxudtrudihu` (DCU Live):
 
 | File | Dashboard template | Subject |
 | --- | --- | --- |
 | `confirm-signup.html` | Confirm signup | `Confirm your DCU email` |
-| `reset-password.html` | Reset password | `Set a new password for DCU Timetable` |
+| `reset-password.html` | Reset password | `Set a new password for DCU Live` |
 
 `/auth/v1/resend` reuses **Confirm signup** — Supabase has no separate resend template, so
 that one wording covers both the first email and every repeat. The remaining templates
@@ -17,12 +17,21 @@ flow in the app triggers them.
 
 ## URLs the links depend on
 
-The app signs up through `/auth/v1/signup` with no `emailRedirectTo` (`mobile/src/data/auth.ts`),
-so every link lands on the project's **Site URL**. That is the public site on GitHub Pages,
-not the admin console on Vercel:
+Sign-up, resending the confirmation and password reset each send `redirect_to` the web app
+at app.dculive.ie (`EMAIL_LINK_DESTINATION` in `mobile/src/data/auth.ts`), which reads the
+session from the link itself. Supabase honours it only if it is on the allow-list, and
+otherwise falls back to the **Site URL**, so both should name the same place:
 
-- Site URL: `https://stephen316.github.io/DCU-Timetables/`
-- Redirect allow-list: that URL with `**`, which covers the web app under `/app/` as well.
+- Site URL: `https://app.dculive.ie/`
+- Redirect allow-list: `https://app.dculive.ie/**`. Keep the old
+  `https://stephen316.github.io/DCU-Timetables/**` entry until links emailed before the move have expired.
+
+Links that still land on the landing page (dculive.ie, or the old GitHub Pages address) are
+passed on to the app by the `carriesAuth` script in `site/index.html`, so keep it.
+
+Left to the Site URL alone, links once went to `https://github.com/Stephen316/DCU-Timetables`,
+the repo page: a reset link was accepted and then stranded there, with nothing to read its
+session, and the student got no new-password screen.
 
 Supabase verifies the token itself and then redirects to that address carrying the session
 in the URL *fragment* — `#access_token=...&refresh_token=...&type=signup` (or `type=recovery`).
@@ -34,8 +43,8 @@ What the student sees: the link signs them in and sign-up carries on where it le
 reset link opens the new-password screen first. A link that has expired or been used lands
 on sign-in with a line saying so.
 
-A student who signed up inside the native app also lands on the website, since the app
-sends no `emailRedirectTo` of its own. The address is confirmed either way, so they can
+A student who signed up inside the native app also lands on the website, since that is
+where every link is sent. The address is confirmed either way, so they can
 return to the app and sign in.
 
 ## Sending
@@ -48,6 +57,6 @@ can carry SPF/DKIM records, so a provider that demands a verified sending domain
 
 ## Changing the Site URL later
 
-Three places have to agree, or links go nowhere: the Site URL in the dashboard, the
-forwarding script in `site/index.html`, and the Pages workflow that decides the app sits
-under `app/`.
+Four places have to agree, or links go nowhere: the Site URL and redirect allow-list in the
+dashboard, `EMAIL_LINK_DESTINATION` in `mobile/src/data/auth.ts`, the forwarding script in
+`site/index.html`, and the Pages workflow that decides the app sits under `app/`.

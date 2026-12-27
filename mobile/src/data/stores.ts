@@ -4,6 +4,7 @@ import {
 import {
   Deadline, DeadlineConfirmation, DeadlineFields, DeadlineReportReason, DeadlineRules, DeadlineStanding, isDeadlineKind,
 } from '../core/deadline';
+import { Contribution, Contributions } from '../core/contributions';
 import { AccountProfile, makeAccountProfile, parseRole } from '../core/identity';
 import { isoSeconds, parseISO } from '../core/time';
 import { TimetableCategory } from '../core/timetableEvent';
@@ -125,6 +126,8 @@ export interface DeadlineStore {
   deadlinesForModule(moduleKey: string): Promise<Deadline[]>;
   /** Every module on screen at once — the timetable needs them all to draw its borders. */
   deadlinesForModules(moduleKeys: string[]): Promise<Deadline[]>;
+  /** Those due before today, back `PAST_DEADLINE_DAYS`, most recent first — Completed's Past list. */
+  pastDeadlinesForModules(moduleKeys: string[]): Promise<Deadline[]>;
   submit(deadline: Deadline): Promise<void>;
   /**
    * The poster changing their own. The server clears the other confirmations when the date
@@ -133,6 +136,13 @@ export interface DeadlineStore {
   edit(id: string, fields: DeadlineFields): Promise<void>;
   /** This student's own name for a deadline; null goes back to the shared title. */
   setLabel(id: string, label: string | null): Promise<void>;
+  /**
+   * The shared Details box, which anyone can change on anyone's deadline. The server keeps
+   * the version it replaces, and who wrote it, for moderators. Blank clears it.
+   */
+  setDetails(id: string, details: string): Promise<void>;
+  /** A moderator confirming it for everyone, or taking that back. The server checks the role. */
+  verify(id: string, verified: boolean): Promise<void>;
   /** Only the submitter can remove one — enforced by RLS, not just by hiding the button. */
   withdraw(id: string, submitterID: string): Promise<void>;
   /** How many vouched for each deadline, and whether this person did — never who. */
@@ -169,17 +179,31 @@ export class SupabaseDeadlineStore implements DeadlineStore {
     return this.fetch(PostgREST.inList(unique));
   }
 
+  async pastDeadlinesForModules(moduleKeys: string[]): Promise<Deadline[]> {
+    const unique = [...new Set(moduleKeys)].sort();
+    if (unique.length === 0) return [];
+    const now = new Date();
+    return this.fetch(PostgREST.inList(unique), [
+      ['due_at', `gte.${isoSeconds(DeadlineRules.pastHorizon(now))}`],
+      ['due_at', `lt.${isoSeconds(DeadlineRules.horizon(now))}`],
+      ['order', 'due_at.desc'],
+    ]);
+  }
+
   /**
-   * Reads go to the view, which swaps `submitter_id` for `is_mine`. Nothing prunes the
-   * table, so the download is floored at `DeadlineRules.horizon`, the client's own cut-off.
+   * Reads go to the view, which swaps `submitter_id` for `is_mine`. By default the download
+   * is floored at `DeadlineRules.horizon`, the client's own cut-off; the Past list asks for
+   * the fortnight before it instead, which is all the server keeps (phase 52).
    */
-  private async fetch(moduleFilter: string): Promise<Deadline[]> {
+  private async fetch(
+    moduleFilter: string,
+    window: [string, string][] = [['due_at', `gte.${isoSeconds(DeadlineRules.horizon())}`], ['order', 'due_at.asc']],
+  ): Promise<Deadline[]> {
     const json = await this.rest.json('GET', '/rest/v1/module_deadlines_public', SupabaseDeadlineStore.describe, {
       query: [
-        ['select', 'id,module_key,at_group_key,title,due_at,kind,is_mine,submitted_at,status,edited_at,my_label,grade_weight'],
+        ['select', 'id,module_key,at_group_key,title,due_at,kind,is_mine,submitted_at,status,edited_at,my_label,grade_weight,details,details_edited_at'],
         ['module_key', moduleFilter],
-        ['due_at', `gte.${isoSeconds(DeadlineRules.horizon())}`],
-        ['order', 'due_at.asc'],
+        ...window,
       ],
     });
     return rows(json).flatMap((r) => {
@@ -199,6 +223,8 @@ export class SupabaseDeadlineStore implements DeadlineStore {
         editedAt: typeof r.edited_at === 'string' ? parseISO(r.edited_at) : null,
         myLabel: typeof r.my_label === 'string' && r.my_label.length > 0 ? r.my_label : null,
         gradeWeight: typeof r.grade_weight === 'number' ? r.grade_weight : 0,
+        details: typeof r.details === 'string' ? r.details : '',
+        detailsEditedAt: typeof r.details_edited_at === 'string' ? parseISO(r.details_edited_at) : null,
       }];
     });
   }
@@ -228,10 +254,21 @@ export class SupabaseDeadlineStore implements DeadlineStore {
     await this.rpc('set_deadline_label', { p_deadline: id, p_label: label ?? '' });
   }
 
-  async withdraw(id: string, submitterID: string): Promise<void> {
-    await this.rest.json('DELETE', '/rest/v1/module_deadlines', SupabaseDeadlineStore.describe, {
-      query: [['id', `eq.${id}`], ['submitter_id', `eq.${submitterID}`]],
-    });
+  async setDetails(id: string, details: string): Promise<void> {
+    await this.rpc('set_deadline_details', { p_deadline: id, p_details: details });
+  }
+
+  async verify(id: string, verified: boolean): Promise<void> {
+    await this.rpc('verify_deadline', { deadline: id, new_status: verified ? 'verified' : 'pending' });
+  }
+
+  /**
+   * An RPC, not a DELETE on the table: students can't read module_deadlines (only its public
+   * view), and a filtered DELETE on rows you can't read matches nothing and still says 204.
+   * The server checks the poster from the session, so `submitterID` isn't sent.
+   */
+  async withdraw(id: string): Promise<void> {
+    await this.rpc('withdraw_deadline', { p_deadline: id });
   }
 
   async standings(ids: string[]): Promise<Map<string, DeadlineStanding>> {
@@ -284,9 +321,51 @@ export class SupabaseDeadlineStore implements DeadlineStore {
     await this.rpc('unhide_all_authors', {});
   }
 
-  private rpc(name: string, args: Record<string, string | number>): Promise<unknown> {
-    return this.rest.json('POST', `/rest/v1/rpc/${name}`, SupabaseDeadlineStore.describe, { body: args });
+  /**
+   * A deadline RPC. When the database refuses with its own reason (a `raise exception`, which
+   * PostgREST sends as code P0001), that reason is what the student sees: "the due date has
+   * passed" says what to fix, where "Deadline service returned 400." left every refused edit
+   * or delete looking as if the button did nothing.
+   */
+  private async rpc(name: string, args: Record<string, string | number>): Promise<unknown> {
+    const response = await this.rest.request('POST', `/rest/v1/rpc/${name}`, { body: args });
+    const text = await response.text();
+    if (!response.ok) {
+      throw new ServiceError(response.status, deadlineRefusal(text) ?? SupabaseDeadlineStore.describe(response.status));
+    }
+    if (text.length === 0) return null;
+    try {
+      return JSON.parse(text);
+    } catch {
+      return null;
+    }
   }
+}
+
+/** The database's own words for the refusals a student can meet, as a sentence for them. */
+const DEADLINE_REFUSALS: Record<string, string> = {
+  'not allowed': "You can't change that deadline.",
+  'no such deadline': 'That deadline has gone. Pull down to refresh.',
+  'no such deadline of yours': "That deadline has gone, or isn't yours to delete.",
+};
+
+/**
+ * The student's sentence for a PostgREST error body, or null when it isn't one of the
+ * database's deliberate refusals (a 401, a timeout page, a constraint name), which keep the
+ * plain "returned 400" wording rather than show internals.
+ */
+export function deadlineRefusal(body: string): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  const { code, message } = (parsed ?? {}) as { code?: unknown; message?: unknown };
+  if (code !== 'P0001' || typeof message !== 'string' || message.trim() === '') return null;
+  const text = message.trim();
+  if (DEADLINE_REFUSALS[text]) return DEADLINE_REFUSALS[text];
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? '' : '.'}`;
 }
 
 /**
@@ -294,14 +373,27 @@ export class SupabaseDeadlineStore implements DeadlineStore {
  * one else's, so there is no one else's content to moderate.
  */
 export class LocalDeadlineStore implements DeadlineStore {
-  constructor(private readonly prefs: Prefs) {}
+  constructor(
+    private readonly prefs: Prefs,
+    private readonly keys: { deadlines: string; confirmations: string } = {
+      deadlines: PrefKey.localDeadlines, confirmations: PrefKey.localConfirmations,
+    },
+  ) {}
+
+  /** Whether this store holds the deadline, so a caller can send what's done to it here. */
+  holds(id: string): boolean {
+    return this.load().some((d) => d.id === id);
+  }
 
   private load(): Deadline[] {
-    // Rows saved before status, edits and names existed have none of the three.
-    type Stored = Omit<Deadline, 'due' | 'submittedAt' | 'editedAt' | 'status' | 'myLabel' | 'gradeWeight'>
-      & { due: number; submittedAt: number; editedAt?: number | null; status?: Deadline['status']; myLabel?: string | null; gradeWeight?: number };
+    // Rows saved before status, edits, names and details existed have none of them.
+    type Stored = Omit<Deadline, 'due' | 'submittedAt' | 'editedAt' | 'status' | 'myLabel' | 'gradeWeight' | 'details' | 'detailsEditedAt'>
+      & {
+        due: number; submittedAt: number; editedAt?: number | null; status?: Deadline['status']; myLabel?: string | null;
+        gradeWeight?: number; details?: string; detailsEditedAt?: number | null;
+      };
     return this.prefs
-      .getJSON<Stored[]>(PrefKey.localDeadlines, [])
+      .getJSON<Stored[]>(this.keys.deadlines, [])
       .map((d) => ({
         ...d,
         due: new Date(d.due),
@@ -311,18 +403,23 @@ export class LocalDeadlineStore implements DeadlineStore {
         editedAt: typeof d.editedAt === 'number' ? new Date(d.editedAt) : null,
         myLabel: d.myLabel ?? null,
         gradeWeight: d.gradeWeight ?? 0,
+        details: d.details ?? '',
+        detailsEditedAt: typeof d.detailsEditedAt === 'number' ? new Date(d.detailsEditedAt) : null,
       }));
   }
 
   private save(list: Deadline[]): void {
     this.prefs.setJSON(
-      PrefKey.localDeadlines,
-      list.map((d) => ({ ...d, due: d.due.getTime(), submittedAt: d.submittedAt.getTime(), editedAt: d.editedAt?.getTime() ?? null })),
+      this.keys.deadlines,
+      list.map((d) => ({
+        ...d, due: d.due.getTime(), submittedAt: d.submittedAt.getTime(), editedAt: d.editedAt?.getTime() ?? null,
+        detailsEditedAt: d.detailsEditedAt?.getTime() ?? null,
+      })),
     );
   }
 
   private loadConfirmations(): DeadlineConfirmation[] {
-    return this.prefs.getJSON<DeadlineConfirmation[]>(PrefKey.localConfirmations, []);
+    return this.prefs.getJSON<DeadlineConfirmation[]>(this.keys.confirmations, []);
   }
 
   async deadlinesForModule(moduleKey: string): Promise<Deadline[]> {
@@ -332,6 +429,11 @@ export class LocalDeadlineStore implements DeadlineStore {
   async deadlinesForModules(moduleKeys: string[]): Promise<Deadline[]> {
     const wanted = new Set(moduleKeys);
     return DeadlineRules.upcoming(this.load().filter((d) => wanted.has(d.moduleKey)));
+  }
+
+  async pastDeadlinesForModules(moduleKeys: string[]): Promise<Deadline[]> {
+    const wanted = new Set(moduleKeys);
+    return DeadlineRules.recentlyPast(this.load().filter((d) => wanted.has(d.moduleKey)));
   }
 
   async submit(deadline: Deadline): Promise<void> {
@@ -344,6 +446,16 @@ export class LocalDeadlineStore implements DeadlineStore {
 
   async setLabel(id: string, label: string | null): Promise<void> {
     this.save(this.load().map((d) => (d.id === id ? { ...d, myLabel: label } : d)));
+  }
+
+  /** On this device there's only one editor, so no history is kept. */
+  async setDetails(id: string, details: string): Promise<void> {
+    const text = details.trim();
+    this.save(this.load().map((d) => (d.id === id && d.details !== text ? { ...d, details: text, detailsEditedAt: new Date() } : d)));
+  }
+
+  async verify(id: string, verified: boolean): Promise<void> {
+    this.save(this.load().map((d): Deadline => (d.id === id ? { ...d, status: verified ? 'verified' : 'pending' } : d)));
   }
 
   async withdraw(id: string, submitterID: string): Promise<void> {
@@ -361,12 +473,12 @@ export class LocalDeadlineStore implements DeadlineStore {
   async confirm(deadlineID: string, confirmerID: string): Promise<void> {
     const all = this.loadConfirmations();
     if (all.some((c) => c.deadlineID === deadlineID && c.confirmerID === confirmerID)) return;
-    this.prefs.setJSON(PrefKey.localConfirmations, [...all, { deadlineID, confirmerID }]);
+    this.prefs.setJSON(this.keys.confirmations, [...all, { deadlineID, confirmerID }]);
   }
 
   async unconfirm(deadlineID: string, confirmerID: string): Promise<void> {
     this.prefs.setJSON(
-      PrefKey.localConfirmations,
+      this.keys.confirmations,
       this.loadConfirmations().filter((c) => !(c.deadlineID === deadlineID && c.confirmerID === confirmerID)),
     );
   }
@@ -376,6 +488,69 @@ export class LocalDeadlineStore implements DeadlineStore {
   async hideAuthor(): Promise<void> {}
   async hiddenAuthorCount(): Promise<number> { return 0; }
   async unhideAllAuthors(): Promise<void> {}
+}
+
+/**
+ * Deadlines a student keeps to themselves, beside the shared ones. Their own are kept on the
+ * device and never sent anywhere, so nobody else — moderators included — can see them, and
+ * everything done to one stays here too. Read back only for the account that made them,
+ * since the device outlives a sign-out.
+ */
+export class PrivateDeadlineStore implements DeadlineStore {
+  private readonly own: LocalDeadlineStore;
+
+  constructor(private readonly shared: DeadlineStore, prefs: Prefs, private readonly ownerID: () => string) {
+    this.own = new LocalDeadlineStore(prefs, { deadlines: PrefKey.privateDeadlines, confirmations: PrefKey.privateConfirmations });
+  }
+
+  private mine(list: Deadline[]): Deadline[] {
+    return list.filter((d) => d.submitterID === this.ownerID()).map((d) => ({ ...d, isPrivate: true, isMine: true }));
+  }
+
+  /** Where a deadline's changes go: here if it's a private one, otherwise to everyone's. */
+  private storeFor(id: string): DeadlineStore {
+    return this.own.holds(id) ? this.own : this.shared;
+  }
+
+  async deadlinesForModule(moduleKey: string): Promise<Deadline[]> {
+    const [shared, own] = await Promise.all([this.shared.deadlinesForModule(moduleKey), this.own.deadlinesForModule(moduleKey)]);
+    return DeadlineRules.upcoming([...shared, ...this.mine(own)]);
+  }
+
+  async deadlinesForModules(moduleKeys: string[]): Promise<Deadline[]> {
+    const [shared, own] = await Promise.all([this.shared.deadlinesForModules(moduleKeys), this.own.deadlinesForModules(moduleKeys)]);
+    return DeadlineRules.upcoming([...shared, ...this.mine(own)]);
+  }
+
+  async pastDeadlinesForModules(moduleKeys: string[]): Promise<Deadline[]> {
+    const [shared, own] = await Promise.all([this.shared.pastDeadlinesForModules(moduleKeys), this.own.pastDeadlinesForModules(moduleKeys)]);
+    return DeadlineRules.recentlyPast([...shared, ...this.mine(own)]);
+  }
+
+  submit(deadline: Deadline): Promise<void> {
+    return deadline.isPrivate ? this.own.submit(deadline) : this.shared.submit(deadline);
+  }
+
+  edit(id: string, fields: DeadlineFields): Promise<void> { return this.storeFor(id).edit(id, fields); }
+  setLabel(id: string, label: string | null): Promise<void> { return this.storeFor(id).setLabel(id, label); }
+  setDetails(id: string, details: string): Promise<void> { return this.storeFor(id).setDetails(id, details); }
+  verify(id: string, verified: boolean): Promise<void> { return this.storeFor(id).verify(id, verified); }
+  withdraw(id: string, submitterID: string): Promise<void> { return this.storeFor(id).withdraw(id, submitterID); }
+
+  async standings(ids: string[]): Promise<Map<string, DeadlineStanding>> {
+    const own = ids.filter((id) => this.own.holds(id));
+    const shared = ids.filter((id) => !this.own.holds(id));
+    const [a, b] = await Promise.all([shared.length > 0 ? this.shared.standings(shared) : new Map(), this.own.standings(own)]);
+    return new Map([...a, ...b]);
+  }
+
+  confirm(deadlineID: string, confirmerID: string): Promise<void> { return this.storeFor(deadlineID).confirm(deadlineID, confirmerID); }
+  unconfirm(deadlineID: string, confirmerID: string): Promise<void> { return this.storeFor(deadlineID).unconfirm(deadlineID, confirmerID); }
+  report(deadlineID: string, reason: DeadlineReportReason): Promise<void> { return this.storeFor(deadlineID).report(deadlineID, reason); }
+  withdrawReport(deadlineID: string): Promise<void> { return this.storeFor(deadlineID).withdrawReport(deadlineID); }
+  hideAuthor(deadlineID: string): Promise<void> { return this.storeFor(deadlineID).hideAuthor(deadlineID); }
+  hiddenAuthorCount(): Promise<number> { return this.shared.hiddenAuthorCount(); }
+  unhideAllAuthors(): Promise<void> { return this.shared.unhideAllAuthors(); }
 }
 
 // MARK: - Verdicts
@@ -474,6 +649,10 @@ export interface ProfileStore {
   /** The programme this account last picked, so signing back in doesn't ask again. */
   savedProgramme(): Promise<TimetableCategory | null>;
   saveProgramme(programme: TimetableCategory): Promise<void>;
+  /** Records that the app was opened today. The server keeps the day, nothing finer. */
+  touchLastSeen(): Promise<void>;
+  /** This account's reports and deadlines from the last two weeks that others agreed with. */
+  myRecentContributions(): Promise<Contribution[]>;
   /** Deletes the account for good. Contributions survive with the link broken. */
   deleteAccount(): Promise<void>;
 }
@@ -543,6 +722,17 @@ export class SupabaseProfileStore implements ProfileStore {
     });
   }
 
+  async touchLastSeen(): Promise<void> {
+    if (!this.rest.session.userID) throw notSignedIn();
+    await this.rest.json('POST', '/rest/v1/rpc/touch_last_seen', SupabaseProfileStore.describe, { body: {} });
+  }
+
+  async myRecentContributions(): Promise<Contribution[]> {
+    if (!this.rest.session.userID) throw notSignedIn();
+    const json = await this.rest.json('POST', '/rest/v1/rpc/my_recent_contributions', SupabaseProfileStore.describe, { body: {} });
+    return Contributions.decode(rows(json));
+  }
+
   async deleteAccount(): Promise<void> {
     // An anon key can't delete from auth.users, so this goes through the `security
     // definer` RPC, which deletes only `auth.uid()`'s own row.
@@ -565,5 +755,9 @@ export class LocalProfileStore implements ProfileStore {
     return null;
   }
   async saveProgramme(): Promise<void> {}
+  async touchLastSeen(): Promise<void> {}
+  async myRecentContributions(): Promise<Contribution[]> {
+    return [];
+  }
   async deleteAccount(): Promise<void> {}
 }

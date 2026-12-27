@@ -3,12 +3,15 @@
 // page, the code and the assets it names, so the app opens — and the timetable it saved, in
 // localStorage, shows — with no connection.
 //
-// The page comes from the network when it answers quickly, so a deploy is never held back,
-// and from the copy when it doesn't: a weak signal on campus can take most of a minute to
-// fail, and the app shouldn't sit blank all that time. A slow answer is still saved for next
-// time, and the update check (src/data/webUpdate.ts) moves onto it.
+// The page comes from the copy, so opening the app never waits on a weak campus signal, nor on
+// downloading a new build. The network's page is fetched behind it and saved for next time,
+// and the update check (src/data/webUpdate.ts) moves the open app onto a new build once its
+// code has arrived.
 // The code and assets are named after their contents (entry-<hash>.js), so a saved copy of
 // one never goes stale and is only replaced when a build names a different file.
+//
+// It also shows the notifications the server pushes (supabase/functions/send-pushes), at the
+// end of this file.
 //
 // Copied as-is into the export by Expo (public/), and registered by src/data/webOffline.ts.
 
@@ -16,6 +19,11 @@ const CACHE = 'dcu-timetable-app';
 const ROOT = new URL(self.registration.scope);
 const PAGE = ROOT.href;
 const BUILT = /^(_expo\/static\/|assets\/)/;
+/**
+ * Pages that aren't the app: the sign-up confirmation (vercel.json serves verify.html at
+ * /signup). Left to the network, since the saved app page has no route for them.
+ */
+const NOT_THE_APP = /^(signup\/?|verify\.html)(\?|$)/;
 
 /**
  * Everything a page needs to start: its code file and the files that names. The code comes
@@ -53,7 +61,7 @@ async function save(pageResponse) {
   const files = await filesFor(pageText, cache);
   if (!files) return;
   await cache.put(new URL(files.entry, ROOT).href, files.code);
-  for (const path of [...files.paths, 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'favicon.ico']) {
+  for (const path of [...files.paths, 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-192-dark.png', 'favicon.ico']) {
     const url = new URL(path, ROOT).href;
     if (await cache.match(url)) continue;
     const response = await (BUILT.test(path) ? fetchBuilt(url) : fetch(url)).catch(() => null);
@@ -86,6 +94,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET' || url.origin !== ROOT.origin || !url.href.startsWith(PAGE)) return;
   // The update check (src/data/webUpdate.ts) asks the network itself, past any copy.
   if (request.cache === 'no-store') return;
+  if (NOT_THE_APP.test(url.href.slice(PAGE.length))) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(openPage(event));
@@ -97,28 +106,17 @@ self.addEventListener('fetch', (event) => {
   }
 });
 
-/** How long a launch waits for the network's page before opening the saved one. */
-const NETWORK_WAIT_MS = 2000;
-
 /**
- * The network's page when it answers within NETWORK_WAIT_MS, saved for next time; the saved
- * one when it's slower, or doesn't answer at all. Pages has only the one page, so a 404 for a
- * page under the app (/app/class/…) gets it too.
+ * The saved page, with the network's fetched behind it and saved for next time; the network's
+ * own on a first visit. There is only the one page, so one under the app (/app/class/…) gets
+ * it too.
  */
 async function openPage(event) {
   const isPage = new URL(event.request.url).href === PAGE;
   const network = fetch(event.request);
-  // Saved whenever it arrives, even once the saved copy has been shown instead. Cloned here,
-  // before the page reads the body.
+  // Cloned here, before the page reads the body.
   event.waitUntil(network.then((response) => (response.ok && isPage ? save(response.clone()) : undefined)).catch(() => undefined));
-
-  const saved = await caches.match(PAGE);
-  const answered = network.catch(() => null);
-  const response = saved
-    ? await Promise.race([answered, new Promise((resolve) => setTimeout(() => resolve(null), NETWORK_WAIT_MS))])
-    : await answered;
-  if (response && response.status !== 404) return response;
-  return saved ?? Response.error();
+  return (await caches.match(PAGE)) ?? network;
 }
 
 /** A file named after its contents never changes, so a saved copy is as good as a fresh one. */
@@ -132,3 +130,43 @@ async function builtFile(request) {
   }
   return response;
 }
+
+// Notifications. Each push is one the student asked for (src/data/webPush.ts), worded by the
+// server: { title, body, tag, path }. iOS stops delivering to a Home Screen app that receives
+// a push without showing one, so even one that doesn't read shows something.
+
+self.addEventListener('push', (event) => {
+  let notice = null;
+  try {
+    notice = event.data ? event.data.json() : null;
+  } catch {
+    notice = null;
+  }
+  const title = typeof notice?.title === 'string' ? notice.title : 'DCU Live';
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: typeof notice?.body === 'string' ? notice.body : '',
+      // The same class or deadline replaces its earlier notification rather than stacking.
+      tag: typeof notice?.tag === 'string' ? notice.tag : undefined,
+      icon: new URL('icon-192.png', ROOT).href,
+      data: { path: typeof notice?.path === 'string' ? notice.path : '' },
+    }),
+  );
+});
+
+/** Opens the app at the notification's page: an open window if there is one, else a new one. */
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.path ?? '', ROOT).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (windows) => {
+      const open = windows.find((w) => w.url.startsWith(PAGE));
+      if (open) {
+        await open.focus();
+        if (open.url !== url && 'navigate' in open) await open.navigate(url).catch(() => undefined);
+        return;
+      }
+      await self.clients.openWindow(url);
+    }),
+  );
+});

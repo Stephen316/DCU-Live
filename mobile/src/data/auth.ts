@@ -1,6 +1,6 @@
 import { DCUEmail } from '../core/identity';
 import { EmailLinkTokens, sessionFromLink } from './authLink';
-import { AuthenticatedUser, parseAuthSession, SupabaseConfig, SupabaseSession } from './session';
+import { AuthenticatedUser, isCleanServerAddress, noAnswerMessage, parseAuthSession, SupabaseConfig, SupabaseSession } from './session';
 
 /** Why sign-in failed, in words for the student. */
 export class AuthError extends Error {
@@ -12,9 +12,21 @@ export class AuthError extends Error {
     this.name = 'UserFacingError';
   }
 
-  /** No answer at all — offline, or the address can't be found. */
+  /**
+   * No answer at all. Only where the device might really be offline does it say so; a browser
+   * that reports itself online gets the plainer "server" wording.
+   */
   static unreachable(): AuthError {
-    return new AuthError('offline', "Couldn't reach the server. Check your internet connection and try again.");
+    const online = typeof navigator !== 'undefined' && navigator.onLine === true;
+    return new AuthError(online ? 'server' : 'offline', noAnswerMessage());
+  }
+
+  /** The build was given a server address that can't be right — the app's fault, not the network's. */
+  static badServerAddress(): AuthError {
+    return new AuthError(
+      'notConfigured',
+      "Sign-in is set up with an invalid server address (EXPO_PUBLIC_SUPABASE_URL). That's a problem with the app, not your connection.",
+    );
   }
 
   static notConfigured(): AuthError {
@@ -33,23 +45,39 @@ export class AuthError extends Error {
   static invalidCredentials(): AuthError {
     return new AuthError(
       'invalidCredentials',
-      "That email and password don't match an account. Check both and try again, or create an account if you haven't yet.",
+      "That email and password don't match an account. Check both and try again, or create an account if you haven't yet. If you just created one, open the link in your email and confirm it first.",
     );
   }
 }
 
-export type SignUpOutcome =
-  /** Supabase sent a confirmation email; the address must be confirmed before sign-in. */
-  | { kind: 'needsEmailConfirmation' }
-  /** Confirmations are switched off in Supabase, so the account is usable immediately. */
-  | { kind: 'signedIn'; user: AuthenticatedUser }
-  /** The address already has a confirmed account. Supabase sends no email for this. */
-  | { kind: 'alreadyRegistered' };
+/**
+ * Where every emailed link sends the browser once Supabase has checked it: the web app itself,
+ * which reads the session from the fragment on load (`takeAuthLink`). Named on each request
+ * because without it Supabase falls back to the dashboard's Site URL, and when that pointed at
+ * the GitHub repo a reset link landed there and the new-password screen never opened. Supabase
+ * ignores it unless it is on the project's redirect allow-list (`supabase/templates/README.md`).
+ */
+export const EMAIL_LINK_DESTINATION = 'https://app.dculive.ie/';
+
+/** The Edge Function that holds a sign-up until its link is confirmed (`supabase/functions/signup`). */
+const SIGNUP_FUNCTION = '/functions/v1/signup';
+
+const emailLinkQuery = `redirect_to=${encodeURIComponent(EMAIL_LINK_DESTINATION)}`;
+
+/**
+ * Sign-up never signs anyone in: no account exists until the student chooses a password on
+ * the emailed link's page (`supabase/functions/signup`). The password is never sent with the
+ * request: whoever asks for a link can't see it, so a stranger asking for someone else's
+ * address can't pick the password their account is made with. The answer is the same whether the address is new or already
+ * registered — a registered one is emailed a note instead of a link — so it can't be used to
+ * find out who has an account.
+ */
+export type SignUpOutcome = { kind: 'needsEmailConfirmation' };
 
 export interface AuthService {
-  signUp(email: DCUEmail, password: string): Promise<SignUpOutcome>;
+  signUp(email: DCUEmail): Promise<SignUpOutcome>;
   signIn(email: DCUEmail, password: string): Promise<AuthenticatedUser>;
-  /** Send the confirmation email again to an address that hasn't been confirmed yet. */
+  /** Send the confirmation link again for a sign-up that is still waiting. */
   resendConfirmation(email: DCUEmail): Promise<void>;
   sendPasswordReset(email: DCUEmail): Promise<void>;
   /** Turns the tokens an email link came back with into the signed-in student. */
@@ -59,8 +87,8 @@ export interface AuthService {
 }
 
 /**
- * Supabase Auth email-and-password sign-in, with the address confirmed by the link Supabase
- * emails.
+ * Supabase Auth email-and-password sign-in. The account is only created once a password has
+ * been chosen on the emailed link's page, so a sign-up that was never finished leaves nothing behind.
  */
 export class SupabaseAuthService implements AuthService {
   constructor(
@@ -69,15 +97,10 @@ export class SupabaseAuthService implements AuthService {
     private readonly fetchFn: typeof fetch = (...args) => fetch(...args),
   ) {}
 
-  async signUp(email: DCUEmail, password: string): Promise<SignUpOutcome> {
-    const json = await this.post('/auth/v1/signup', { email: email.address, password });
-    // A session only comes back when email confirmation is disabled.
-    const session = parseAuthSession(json);
-    if (session) {
-      await this.session.save(session);
-      return { kind: 'signedIn', user: { id: session.userID, address: email.address } };
-    }
-    if (isRepeatedSignUp(json)) return { kind: 'alreadyRegistered' };
+  async signUp(email: DCUEmail): Promise<SignUpOutcome> {
+    // Goes to our own function, not Supabase's /auth/v1/signup (switched off in the dashboard):
+    // that route writes the account before the address is proved.
+    await this.post(SIGNUP_FUNCTION, { action: 'request', email: email.address });
     return { kind: 'needsEmailConfirmation' };
   }
 
@@ -103,11 +126,11 @@ export class SupabaseAuthService implements AuthService {
   }
 
   async resendConfirmation(email: DCUEmail): Promise<void> {
-    await this.post('/auth/v1/resend', { email: email.address, type: 'signup' });
+    await this.post(SIGNUP_FUNCTION, { action: 'resend', email: email.address });
   }
 
   async sendPasswordReset(email: DCUEmail): Promise<void> {
-    await this.post('/auth/v1/recover', { email: email.address });
+    await this.post(`/auth/v1/recover?${emailLinkQuery}`, { email: email.address });
   }
 
   /**
@@ -153,26 +176,7 @@ export class SupabaseAuthService implements AuthService {
   }
 
   private async post(path: string, body: Record<string, string>): Promise<unknown> {
-    let response: Response;
-    try {
-      response = await this.fetchFn(this.config.url + path, {
-        method: 'POST',
-        headers: { apikey: this.config.anonKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-    } catch {
-      // Said plainly, so it isn't mistaken for a wrong password.
-      throw AuthError.unreachable();
-    }
-    const text = await response.text();
-    let json: unknown = null;
-    try {
-      json = text ? JSON.parse(text) : null;
-    } catch {
-      json = null;
-    }
-    if (!response.ok) throw new AuthError('server', serverMessage(json, response.status));
-    return json;
+    return this.request('POST', path, undefined, body);
   }
 
   /** The same handling as {@link post}, for the calls that act as a signed-in student. */
@@ -182,18 +186,30 @@ export class SupabaseAuthService implements AuthService {
     token: string,
     body?: Record<string, string>,
   ): Promise<unknown> {
+    return this.request(method, path, token, body);
+  }
+
+  private async request(
+    method: 'GET' | 'POST' | 'PUT',
+    path: string,
+    token: string | undefined,
+    body?: Record<string, string>,
+  ): Promise<unknown> {
+    // Checked first: a malformed address fails in fetch exactly as a dead connection does.
+    if (!isCleanServerAddress(this.config.url)) throw AuthError.badServerAddress();
     let response: Response;
     try {
       response = await this.fetchFn(this.config.url + path, {
         method,
         headers: {
           apikey: this.config.anonKey,
-          Authorization: `Bearer ${token}`,
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
           ...(body ? { 'Content-Type': 'application/json' } : {}),
         },
         body: body ? JSON.stringify(body) : undefined,
       });
     } catch {
+      // Said plainly, so it isn't mistaken for a wrong password.
       throw AuthError.unreachable();
     }
     const text = await response.text();
@@ -212,18 +228,6 @@ export class SupabaseAuthService implements AuthService {
 function isSamePassword(message: string): boolean {
   const lowered = message.toLowerCase();
   return lowered.includes('same_password') || lowered.includes('should be different from the old password');
-}
-
-/**
- * Signing up an address that already has a confirmed account gets a 200 with a stand-in user
- * whose `identities` is empty, and no email — so a caller can't learn which addresses exist
- * from the status alone. An unconfirmed address comes back with its identity and a fresh
- * confirmation email, which is the ordinary path.
- */
-function isRepeatedSignUp(json: unknown): boolean {
-  if (typeof json !== 'object' || json === null) return false;
-  const identities = (json as { identities?: unknown }).identities;
-  return Array.isArray(identities) && identities.length === 0;
 }
 
 /** Matches Supabase's "Invalid login credentials", with or without its `error_code`. */

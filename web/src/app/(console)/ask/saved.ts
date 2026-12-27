@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { consoleOpen } from "@/lib/auth/gate";
 import { supabaseServer } from "@/lib/supabase/server";
 import { fromRow, type SavedChange } from "@/lib/changes/change";
+import type { Untyped } from "@/lib/untyped";
 
 /// What applies to one programme and module — the "Saved" list under the chat. Nothing
 /// without both: every table for every module is offered by the reuse dropdown instead
@@ -19,7 +20,7 @@ export type SavedSession = {
 };
 
 export type ClassGroup = {
-  group: string; subgroup: string | null; count: number;
+  group: string | null; subgroup: string | null; count: number;
   day: string | null; workshop: string | null; drawing: string | null;
 };
 
@@ -36,6 +37,8 @@ export type SavedView = {
   classList: {
     title: string | null; version: number; members: number; savedAt: string;
     groups: ClassGroup[];
+    /** Further groupings beside the lab group — project teams, say — and how big they are. */
+    extras: { key: string; students: number; values: { value: string; count: number }[] }[];
   } | null;
   heading: { title: string; savedAt: string } | null;
   /// The module's removals and additions, one row per programme or group. Ask saves them
@@ -93,7 +96,7 @@ export async function listSaved(programme: string, module: string):
   let classList: SavedView["classList"] = null;
   if (roster.data && (rotationModules.size === 0 || rotationModules.has(module))) {
     const { data: rows, error } = await db.from("course_allocations")
-      .select("grp, subgroup, day, workshop, drawing").eq("course_key", programme);
+      .select("grp, subgroup, day, workshop, drawing, extra").eq("course_key", programme);
     if (error) return { ok: false, error: error.message };
     const counts = new Map<string, ClassGroup>();
     for (const r of rows ?? []) {
@@ -102,11 +105,24 @@ export async function listSaved(programme: string, module: string):
       if (g) g.count++;
       else counts.set(k, { group: r.grp, subgroup: r.subgroup, count: 1, day: r.day, workshop: r.workshop, drawing: r.drawing });
     }
+    const extraSeen = new Map<string, Map<string, number>>();
+    for (const r of rows ?? []) {
+      for (const [key, value] of Object.entries((r.extra ?? {}) as Record<string, string>)) {
+        const counts = extraSeen.get(key) ?? new Map<string, number>();
+        counts.set(value, (counts.get(value) ?? 0) + 1);
+        extraSeen.set(key, counts);
+      }
+    }
     classList = {
+      extras: [...extraSeen].sort(([a], [b]) => a.localeCompare(b)).map(([key, counts]) => ({
+        key,
+        students: [...counts.values()].reduce((a, b) => a + b, 0),
+        values: [...counts].map(([value, count]) => ({ value, count })).sort((a, b) => a.value.localeCompare(b.value, undefined, { numeric: true })),
+      })),
       title: roster.data.title, version: roster.data.version, members: roster.data.members,
       savedAt: roster.data.created_at,
       groups: [...counts.values()].sort((a, b) =>
-        `${a.group}${a.subgroup ?? ""}${a.drawing ?? ""}`.localeCompare(`${b.group}${b.subgroup ?? ""}${b.drawing ?? ""}`)),
+        `${a.group ?? ""}${a.subgroup ?? ""}${a.drawing ?? ""}`.localeCompare(`${b.group ?? ""}${b.subgroup ?? ""}${b.drawing ?? ""}`)),
     };
   }
 
@@ -114,9 +130,9 @@ export async function listSaved(programme: string, module: string):
     ok: true,
     view: {
       rotation,
-      splits: (splits.data ?? []).map((s: Record<string, any>) => ({
+      splits: (splits.data ?? []).map((s: Untyped) => ({
         module: s.module_key, activity: s.activity, note: s.note, savedAt: s.created_at,
-        ranges: ((s.module_split_ranges ?? []) as Record<string, any>[])
+        ranges: ((s.module_split_ranges ?? []) as Untyped[])
           .map((r) => ({ from: r.from_letter, to: r.to_letter, day: r.day, start: r.start_time, end: r.end_time, room: r.room, label: r.label }))
           .sort((a, b) => a.from.localeCompare(b.from)),
       })),

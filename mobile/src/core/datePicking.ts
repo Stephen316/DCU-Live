@@ -1,6 +1,6 @@
 /**
- * The arithmetic behind the due-date popups: a month laid out as a calendar page, and where
- * each hour and minute sits on the clock-face dial. No views, so it can be tested.
+ * The arithmetic behind the due-date popups: a month laid out as a calendar page, and the
+ * looping hour and minute wheels. No views, so it can be tested.
  */
 export const DatePicking = {
   /**
@@ -30,30 +30,5 @@ export const DatePicking = {
   /** `value` at `hours`:`minutes` on the same day. */
   withTime(value: Date, hours: number, minutes: number): Date {
     return new Date(value.getFullYear(), value.getMonth(), value.getDate(), hours, minutes);
-  },
-
-  /**
-   * Where an hour sits on a 24-hour dial, in degrees clockwise from the top: 1–12 round the
-   * outside as on any clock, 13–23 and 00 on a ring inside, each beneath its 12-hour twin.
-   */
-  hourPlace(hour: number): { angle: number; inner: boolean } {
-    const inner = hour === 0 || hour > 12;
-    return { angle: (hour % 12) * 30, inner };
-  },
-
-  /** Where a minute sits on the dial: the hour marks are every five minutes. */
-  minuteAngle(minute: number): number {
-    return (minute % 60) * 6;
-  },
-
-  /** The dial's hours, in the order they're drawn round each ring. */
-  hours: { outer: [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], inner: [0, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23] },
-  /** The dial's minutes, in five-minute steps. */
-  minutes: Array.from({ length: 12 }, (_, i) => i * 5),
-
-  /** A point on a ring of `radius`, at `angle` degrees clockwise from the top, from the centre. */
-  point(angle: number, radius: number): { x: number; y: number } {
-    const radians = (angle * Math.PI) / 180;
-    return { x: Math.sin(radians) * radius, y: -Math.cos(radians) * radius };
   },
 };

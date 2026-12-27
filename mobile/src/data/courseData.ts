@@ -4,7 +4,8 @@ import {
 } from '../core/profile';
 import { ModuleSplit, splitFromRow } from '../core/splits';
 import { ModuleTitle, ModuleTitles } from '../core/timetableEvent';
-import { rows, SupabaseREST } from './rest';
+import { rows, ServiceError, SupabaseREST } from './rest';
+import { deadlineRefusal } from './stores';
 import { PrefKey, Prefs } from './storage';
 
 const describe = (status: number) => `The server returned ${status}.`;
@@ -15,6 +16,16 @@ const describe = (status: number) => `The server returned ${status}.`;
 export interface RosterSummary {
   courseKey: string;
   title: string | null;
+  version: number;
+}
+
+/**
+ * A class list on which the student's name belongs to more than one student, waiting for
+ * them to say which lab subgroup they're in. Kept until they answer or skip, or the list
+ * changes.
+ */
+export interface SubgroupQuestion {
+  courseKey: string;
   version: number;
 }
 
@@ -56,6 +67,14 @@ export interface AllocationStore {
   resolve(courseKey: string, subgroup: string | null): Promise<AllocationResolution>;
   /** The one allocation row for a resolved key. */
   allocation(courseKey: string, key: string): Promise<Allocation | null>;
+  /** Every subgroup on a course's class list, for a student to say which is theirs. No names. */
+  subgroups(courseKey: string): Promise<string[]>;
+}
+
+/** Distinct, non-empty, in reading order: "A.2" before "A.10", "A.4" before "B.1". */
+export function sortedSubgroups(labels: readonly (string | null)[]): string[] {
+  const distinct = [...new Set(labels.flatMap((l) => (l && l.trim() ? [l.trim()] : [])))];
+  return distinct.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
 }
 
 export class SupabaseAllocationStore implements AllocationStore {
@@ -81,7 +100,7 @@ export class SupabaseAllocationStore implements AllocationStore {
   async allocation(courseKey: string, key: string): Promise<Allocation | null> {
     const json = await this.rest.json('GET', '/rest/v1/course_allocations', describe, {
       query: [
-        ['select', 'grp,subgroup,day,workshop,drawing'],
+        ['select', 'grp,subgroup,day,workshop,drawing,extra'],
         ['course_key', `eq.${courseKey}`],
         // PostgREST reads a bytea literal as \x followed by hex.
         ['allocation_key', `eq.\\x${key}`],
@@ -89,6 +108,13 @@ export class SupabaseAllocationStore implements AllocationStore {
     });
     const row = rows(json)[0];
     return row ? allocationFromRow(row) : null;
+  }
+
+  async subgroups(courseKey: string): Promise<string[]> {
+    const json = await this.rest.json('GET', '/rest/v1/course_allocations', describe, {
+      query: [['select', 'subgroup'], ['course_key', `eq.${courseKey}`]],
+    });
+    return sortedSubgroups(rows(json).map((r) => (typeof r.subgroup === 'string' ? r.subgroup : null)));
   }
 }
 
@@ -126,7 +152,8 @@ export const AllocationRefresh = {
    * For a student on the programme they picked: if the class list for that programme's
    * course has them, they move onto their lab group; if not, they stay as they are. Each list
    * is asked about once per version: a conflict files a flag for an admin on every call. A
-   * shared name comes back ambiguous and stays on the programme.
+   * shared name comes back as a question for the student — which subgroup they're in — and
+   * stays on the programme until `answer` settles it.
    *
    * `courseKey` limits the lookup to one course's list, so picking a programme only ever
    * matches against that programme's students.
@@ -136,7 +163,11 @@ export const AllocationRefresh = {
     tried: Record<string, number>,
     store: AllocationStore,
     courseKey?: string,
-  ): Promise<{ kind: 'adopted'; profile: StudentProfile } | { kind: 'stay'; tried: Record<string, number> }> {
+  ): Promise<
+    | { kind: 'adopted'; profile: StudentProfile }
+    | { kind: 'ask'; question: SubgroupQuestion; tried: Record<string, number> }
+    | { kind: 'stay'; tried: Record<string, number> }
+  > {
     const next = { ...tried };
     try {
       const fresh = (await store.rosters())
@@ -147,6 +178,11 @@ export const AllocationRefresh = {
         const cohort = cohortForCourseKey(roster.courseKey);
         if (cohort === null) continue;
         const resolution = await store.resolve(roster.courseKey, null);
+        if (resolution.kind === 'ambiguous') {
+          // Asked once per version, like the rest: skipping holds until the list changes.
+          next[roster.courseKey] = roster.version;
+          return { kind: 'ask', question: { courseKey: roster.courseKey, version: roster.version }, tried: next };
+        }
         if (resolution.kind === 'matched') {
           const allocation = await store.allocation(roster.courseKey, resolution.key);
           if (allocation) {
@@ -162,6 +198,27 @@ export const AllocationRefresh = {
       // Offline: whatever was asked about before the failure stays asked; the rest next time.
     }
     return { kind: 'stay', tried: next };
+  },
+
+  /**
+   * The student's answer to a `SubgroupQuestion`: resolves again with the subgroup they
+   * picked, which the server uses only to choose between the rows that share their name. A
+   * subgroup none of them is in matches nobody, and they stay on the programme. Throws when
+   * the server can't be reached, so the card can say so and let them try again.
+   */
+  async answer(
+    name: string,
+    question: SubgroupQuestion,
+    subgroup: string,
+    store: AllocationStore,
+  ): Promise<{ kind: 'adopted'; profile: StudentProfile } | { kind: 'noMatch' }> {
+    const cohort = cohortForCourseKey(question.courseKey);
+    if (cohort === null) return { kind: 'noMatch' };
+    const resolution = await store.resolve(question.courseKey, subgroup);
+    if (resolution.kind !== 'matched') return { kind: 'noMatch' };
+    const allocation = await store.allocation(question.courseKey, resolution.key);
+    if (!allocation) return { kind: 'noMatch' };
+    return { kind: 'adopted', profile: profileFromAllocation(name, cohort, allocation, resolution.key, resolution.version) };
   },
 };
 
@@ -295,28 +352,83 @@ export const LabRotationRefresh = {
 
 // MARK: - Timetable changes
 
-/** The timetable changes saved in the console for a course (`timetable_changes`). */
+/** A class a student puts on everyone's timetable on their course, from Add class. */
+export interface SharedClassInput {
+  courseKey: string;
+  module: string;
+  title: string;
+  kind: 'L' | 'P' | 'T';
+  /** Dublin calendar dates, yyyy-MM-dd: one, or one a week. */
+  dates: string[];
+  start: string;
+  end: string;
+  room: string | null;
+}
+
+/**
+ * The timetable changes for a course (`timetable_changes`): the console's, and the classes
+ * students on the course shared (supabase/phase61).
+ */
 export interface TimetableChangeStore {
   changes(courseKey: string): Promise<TimetableChange[]>;
+  /** Saves a shared class, returning its change's id. Throws with the server's reason. */
+  share(input: SharedClassInput): Promise<string>;
+  /** Takes down a class this student shared. */
+  withdrawShared(id: string): Promise<void>;
 }
+
+const CHANGE_COLUMNS = 'id,course_key,grp,kind,module,activity_code,title,dates,start_time,end_time,room,staff';
 
 export class SupabaseTimetableChangeStore implements TimetableChangeStore {
   constructor(private readonly rest: SupabaseREST) {}
 
   async changes(courseKey: string): Promise<TimetableChange[]> {
     // Signed in or not at all: the anon key reads an empty table, which would wipe the cache.
-    const json = await this.rest.json('GET', '/rest/v1/timetable_changes', describe, {
+    const ask = (columns: string) => this.rest.json('GET', '/rest/v1/timetable_changes', describe, {
       auth: 'userOnly',
-      query: [
-        ['select', 'id,course_key,grp,kind,module,activity_code,title,dates,start_time,end_time,room,staff'],
-        ['course_key', `eq.${courseKey}`],
-        ['order', 'created_at'],
-      ],
+      query: [['select', columns], ['course_key', `eq.${courseKey}`], ['order', 'created_at']],
     });
+    let json: unknown;
+    try {
+      json = await ask(`${CHANGE_COLUMNS},shared`);
+    } catch (error) {
+      // Until phase 61 has run there's no `shared` column, and PostgREST refuses the whole
+      // question: ask the old one, so the console's changes still come down.
+      if (!(error instanceof ServiceError) || error.status !== 400) throw error;
+      json = await ask(CHANGE_COLUMNS);
+    }
     return rows(json).flatMap((r) => {
       const change = changeFromRow(r);
       return change ? [change] : [];
     });
+  }
+
+  async share(input: SharedClassInput): Promise<string> {
+    const id = await this.rpc('share_class', {
+      p_class: {
+        course_key: input.courseKey, module: input.module, title: input.title, kind: input.kind,
+        dates: input.dates, start_time: input.start, end_time: input.end, room: input.room,
+      },
+    });
+    if (typeof id !== 'string') throw new ServiceError(500, "Couldn't share that class.");
+    return id;
+  }
+
+  async withdrawShared(id: string): Promise<void> {
+    await this.rpc('withdraw_shared_class', { p_id: id });
+  }
+
+  /** The database's own reason when it refuses ("you have shared 10 classes today"), as a sentence. */
+  private async rpc(name: string, args: Record<string, unknown>): Promise<unknown> {
+    const response = await this.rest.request('POST', `/rest/v1/rpc/${name}`, { body: args, auth: 'userOnly' });
+    const text = await response.text();
+    if (!response.ok) throw new ServiceError(response.status, deadlineRefusal(text) ?? describe(response.status));
+    if (text.length === 0) return null;
+    try {
+      return JSON.parse(text);
+    } catch {
+      return null;
+    }
   }
 }
 

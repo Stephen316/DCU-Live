@@ -1,18 +1,19 @@
 import { createContext, useContext } from 'react';
+import { Platform, StyleSheet, ViewStyle } from 'react-native';
 
 /**
  * The app's design tokens: colour, space, shape and type, defined once.
  *
- * The palette is deliberately monochrome — five slates of one cool blue-grey, and an
- * accent lifted from the same hue. Colour that isn't slate is news: orange for a
- * cancellation, amber for something due, blue for a test, green for a confirmed date
- * (`tint`). Keeping everything else grey is what lets those four be seen at a glance on a
- * phone held at arm's length on the way to a lecture.
+ * The look is Notra's (usenotra.com): Notra's violet on near-white or near-black neutrals,
+ * white cards with a soft shadow (a hairline border instead in the dark), 10pt controls and
+ * pill-shaped choices. Classes are drawn solid in their module's colour under white type.
  *
- * Light is Solarized Light, as VS Code draws it: base2 canvas, base3 rows, the theme's
- * #DDD6C1 chrome. Ink steps down from base02 so the faintest tier is still the editor's
- * body text. The accent is violet because Solarized's yellow, blue and green are taken by
- * `tint`. Dark is the iOS app's asset-catalog colours.
+ * Meaning keeps colours of its own (`tint`): orange for a cancellation, amber for something
+ * due, blue for a test, green for a confirmed or completed date. Nothing decorative uses
+ * those four, so they can be seen at a glance on the way to a lecture.
+ *
+ * Light is a violet-tinted white; dark is #131316 with #1C1C21 cards. The module colours are
+ * the same in both, so a module is one colour whichever way the phone is set.
  */
 export interface Palette {
   scheme: 'light' | 'dark';
@@ -22,11 +23,13 @@ export interface Palette {
   surface: string;
   /** One step up from a surface — sheets, a pressed row, a secondary button. */
   raised: string;
-  /** A step darker than `canvas`: free time on the day view. */
+  /** Free time on the day view: a quiet fill between classes. */
   band: string;
-  /** Hairlines between rows and on the week grid. */
+  /** Hairlines between rows, and a card's border in the dark. */
   separator: string;
-  /** The line down the day view. */
+  /** The hour lines on the timetable grids: fainter than a row's hairline. */
+  gridLine: string;
+  /** An unticked circle, a sheet's grabber: a mark that should read as empty. */
   rail: string;
   ink: string;
   inkSecondary: string;
@@ -48,6 +51,8 @@ export interface Palette {
     off: string;
     /** Enough people have vouched for a deadline. */
     confirmed: string;
+    /** A deadline that counts towards the grade: a bright outline meant to catch the eye. */
+    graded: string;
     /**
      * `off` as a **fill** behind white text, in either theme: white on the light dark-mode
      * shade lands near 2:1, so a filled control keeps the dark shade throughout.
@@ -60,46 +65,82 @@ export interface Palette {
   modules: string[];
 }
 
+/**
+ * Module colours, from the timetable design Stephen picked: soft blue, green, purple, teal and
+ * indigo, with a rose and an amber in the same key for the sixth and seventh module.
+ */
+const MODULES = ['#406AC3', '#6AA75E', '#8953BA', '#6AA0B4', '#4D4CB0', '#C14D6B', '#D2853A'];
+
 export const light: Palette = {
   scheme: 'light',
-  canvas: '#EEE8D5',
-  surface: '#FDF6E3',
-  raised: '#DDD6C1',
-  band: '#E5DECA',
-  separator: '#D3CBB7',
-  rail: '#93A1A1',
-  ink: '#073642',
-  inkSecondary: '#586E75',
-  inkTertiary: '#657B83',
-  accent: '#6C71C4',
-  onAccent: '#FDF6E3',
-  destructive: '#DC322F',
-  now: '#DC322F',
-  tint: { due: '#B58900', test: '#268BD2', off: '#CB4B16', confirmed: '#859900', offFill: '#CB4B16', online: '#4E9A3C' },
-  modules: ['#268BD2', '#859900', '#D33682', '#2AA198', '#6C71C4', '#DC322F', '#AC9D57'],
+  canvas: '#F6F5FB',
+  surface: '#FFFFFF',
+  raised: '#EFEDF9',
+  band: '#F1EFF8',
+  separator: '#E7E4F2',
+  gridLine: '#EEECF6',
+  rail: '#C4C0DA',
+  ink: '#171717',
+  inkSecondary: '#55526B',
+  inkTertiary: '#6B6885',
+  accent: '#7C3AED',
+  onAccent: '#FFFFFF',
+  destructive: '#E11D48',
+  now: '#F43F5E',
+  tint: { due: '#B45309', test: '#2563EB', off: '#EA580C', confirmed: '#059669', graded: '#DB2777', offFill: '#C2410C', online: '#16A34A' },
+  modules: MODULES,
 };
 
 export const dark: Palette = {
   scheme: 'dark',
-  canvas: '#212129',
-  surface: '#323949',
-  raised: '#3D3E51',
-  band: '#18181E',
-  separator: '#40445A',
-  rail: '#4C5265',
-  ink: '#ECEDF3',
-  inkSecondary: '#AEB2C4',
-  inkTertiary: '#8A8FA5',
-  accent: '#AFB8F2',
-  onAccent: '#212129',
-  destructive: '#FF6B6B',
-  now: '#FF453A',
-  tint: { due: '#FBBF24', test: '#60A5FA', off: '#FB923C', confirmed: '#34D399', offFill: '#C2410C', online: '#4ADE80' },
-  modules: ['#0A84FF', '#30D158', '#BF5AF2', '#40C8E0', '#5E5CE6', '#FF375F', '#AC8E68'],
+  canvas: '#131316',
+  surface: '#1C1C21',
+  raised: '#26252D',
+  band: '#26252E',
+  separator: '#2C2B34',
+  gridLine: '#24232B',
+  rail: '#4A4858',
+  ink: '#FAFAFA',
+  inkSecondary: '#B4B1C7',
+  inkTertiary: '#8A879F',
+  accent: '#8B5CF6',
+  onAccent: '#FFFFFF',
+  destructive: '#FF6B81',
+  now: '#FF4D6A',
+  tint: { due: '#FBBF24', test: '#60A5FA', off: '#FB923C', confirmed: '#34D399', graded: '#F472B6', offFill: '#C2410C', online: '#4ADE80' },
+  modules: MODULES,
 };
+
+/**
+ * How a card sits on the canvas, as Notra draws its cards: a soft two-layer shadow on light,
+ * and on dark — where a shadow can't be seen — a hairline border with a faint top highlight.
+ * `float` is for what hovers over the page: the tab bar, a menu.
+ */
+export function elevation(p: Palette, level: 'card' | 'float' = 'card'): ViewStyle {
+  if (p.scheme === 'dark') {
+    return {
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: p.separator,
+      boxShadow: level === 'float' ? '0 10px 30px rgba(0, 0, 0, 0.5)' : 'inset 0 1px 0 rgba(255, 255, 255, 0.04)',
+    };
+  }
+  return {
+    boxShadow: level === 'float'
+      ? '0 10px 30px -8px rgba(40, 28, 90, 0.22), 0 2px 6px rgba(23, 23, 28, 0.06)'
+      : '0 1px 2px rgba(23, 23, 28, 0.06), 0 2px 8px -2px rgba(23, 23, 28, 0.08)',
+  };
+}
 
 /** A 4-point scale. Views take their padding from here rather than inventing numbers. */
 export const Space = { xxs: 2, xs: 4, s: 8, m: 12, l: 16, xl: 24, xxl: 32 } as const;
+
+/**
+ * A block on the week grid has to stay a rectangle at 26pt tall, and a button is a thing
+ * your thumb aims at. Dialogs and panels are built from those and the padding inside them,
+ * so their corners curve round the same centre as what's in them (see `concentric`).
+ */
+const CONTROL = 6;
+const CARD = 10;
 
 /**
  * How far a card's contents sit in from its edges: far enough that a line of text or a chip
@@ -109,15 +150,27 @@ export const CardInset = { x: 20, y: 14 } as const;
 
 export const Radius = {
   block: 4,
-  control: 6,
-  card: 10,
-  dialog: 12,
-  panel: 14,
+  control: CONTROL,
+  /**
+   * A grouped card. Kept tighter than its controls plus `CardInset.x` would make it — that
+   * curve read as too round — so what's inside keeps its own radius rather than following it.
+   */
+  card: CARD,
+  /** A dialog or a tray on a square screen, its buttons `Space.xl` in. */
+  dialog: CONTROL + Space.xl,
+  /** A sheet in a desktop window, its cards `Space.l` in. */
+  panel: CARD + Space.l,
 } as const;
 
-/** Nested corners share a centre; an inset beyond the outer curve becomes square. */
-export function concentric(outer: number, inset: number): number {
-  return Math.max(0, outer - inset);
+/**
+ * Corner concentricity: a rounded shape inside another, `inset` in from its edge, curves
+ * around the same centre when its radius is the outer one's less the inset. Below zero the
+ * two can't share a centre — the gap is wider than the curve — and the inner shape keeps its
+ * own radius instead.
+ */
+export function concentric(outer: number, inset: number, fallback: number = Radius.control): number {
+  const r = outer - inset;
+  return r > 0 ? r : fallback;
 }
 
 /**
@@ -129,6 +182,19 @@ export function concentric(outer: number, inset: number): number {
  */
 export function screenCorner(bottomInset: number): number {
   return bottomInset >= 20 ? 47 : 0;
+}
+
+/**
+ * The same figure for the web build on a Home Screen, which `screenCorner` never sees: without
+ * `viewport-fit=cover` the page reports no bottom inset, though the phone is just as round.
+ * A Face ID iPhone is the one at least 812pt tall; Safari's own toolbar sits between the page
+ * and the corner, so it gets nothing.
+ */
+export function homeScreenCorner(): number {
+  if (Platform.OS !== 'web' || typeof navigator === 'undefined') return 0;
+  const homeScreen = (navigator as { standalone?: boolean }).standalone === true;
+  const faceID = /\biPhone\b/.test(navigator.userAgent) && Math.max(screen.width, screen.height) >= 812;
+  return homeScreen && faceID ? 47 : 0;
 }
 
 /** The minimum hit area. Visible chrome may be smaller; the tappable frame isn't. */
@@ -190,10 +256,4 @@ export function moduleTint(palette: Palette, key: string): string {
 export function withAlpha(hex: string, alpha: number): string {
   const a = Math.round(Math.min(Math.max(alpha, 0), 1) * 255).toString(16).padStart(2, '0');
   return `${hex}${a}`;
-}
-
-/** An opaque tint over a base colour, so gridlines cannot bleed through class blocks. */
-export function blend(base: string, tint: string, alpha: number): string {
-  const a = Math.min(1, Math.max(0, alpha));
-  return '#' + [1, 3, 5].map((i) => Math.round(parseInt(base.slice(i, i + 2), 16) * (1 - a) + parseInt(tint.slice(i, i + 2), 16) * a).toString(16).padStart(2, '0')).join('');
 }

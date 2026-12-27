@@ -7,7 +7,7 @@ import {
 } from '../src/core/profile';
 import { DublinTime } from '../src/core/time';
 import {
-  AllocationRefresh, AllocationResolution, AllocationStore, decodeResolution, decodeSavedRotation, LabRotationCache,
+  AllocationRefresh, AllocationResolution, AllocationStore, decodeResolution, sortedSubgroups, decodeSavedRotation, LabRotationCache,
   LabRotationRefresh, LabRotationStore, RosterSummary, SavedLabRotation, TimetableChangeCache, TimetableChangeRefresh,
   TimetableChangeStore,
 } from '../src/data/courseData';
@@ -41,7 +41,29 @@ describe('Allocation resolution', () => {
 
   test('allocation decodes the table column names', () => {
     expect(allocationFromRow({ grp: 'B', subgroup: 'B.3', day: 'Wed', workshop: 'SG24', drawing: 'SB38' }))
-      .toEqual({ group: 'B', subgroup: 'B.3', day: 'Wed', workshop: 'SG24', drawing: 'SB38' });
+      .toEqual({ group: 'B', subgroup: 'B.3', day: 'Wed', workshop: 'SG24', drawing: 'SB38', team: null });
+  });
+
+  test('a class list that carries a team gives the student one, beside the lab group', () => {
+    expect(allocationFromRow({ grp: 'B', subgroup: 'B.3', day: null, workshop: null, drawing: null, extra: { team: 'A1.a' } })?.team).toBe('A1.a');
+    expect(allocationFromRow({ grp: 'B', extra: {} })?.team).toBeNull();
+    expect(allocationFromRow({ grp: 'B', extra: 'nonsense' })?.team).toBeNull();
+  });
+
+  test('a profile keeps its team through saving and reading back', () => {
+    const p = profileFromAllocation('S', 'engineeringYear1', { group: 'A', subgroup: null, day: null, workshop: null, drawing: null, team: 'A1.a' }, 'k', 1);
+    expect(p.team).toBe('A1.a');
+    expect(decodeProfile(JSON.parse(JSON.stringify(p)))?.team).toBe('A1.a');
+    expect(decodeProfile({ name: 'S', group: 'A' })?.team).toBe('');
+    // Saved before teams existed: the list is read again once, not trusted as "no team".
+    expect(decodeProfile({ name: 'S', group: 'A', courseKey: 'EEG1', rosterVersion: 5 })?.rosterVersion).toBe(0);
+    expect(decodeProfile({ name: 'S', group: 'A', team: '', courseKey: 'EEG1', rosterVersion: 5 })?.rosterVersion).toBe(5);
+    expect(decodeProfile({ name: 'S', group: 'A', courseKey: null })?.rosterVersion).toBeNull();
+  });
+
+  test('a row with no lab group is not an allocation, so the student is left to choose their own', () => {
+    expect(allocationFromRow({ grp: null, subgroup: null, day: null, workshop: null, drawing: null })).toBeNull();
+    expect(allocationFromRow({ subgroup: 'B.3' })).toBeNull();
   });
 
   test('a profile saved before the server matched them still decodes', () => {
@@ -70,11 +92,16 @@ class FakeAllocationStore implements AllocationStore {
     if (this.failing) throw new Error('offline');
     return this.rosterList;
   }
-  async resolve() {
+  subgroupsAsked: (string | null)[] = [];
+  /** What `resolve` answers for a call with one of these subgroups, in place of `resolution`. */
+  bySubgroup: Record<string, AllocationResolution> = {};
+  async resolve(_courseKey: string, subgroup: string | null) {
     this.resolveCalls++;
-    return this.resolution;
+    this.subgroupsAsked.push(subgroup);
+    return (subgroup !== null ? this.bySubgroup[subgroup] : undefined) ?? this.resolution;
   }
   async allocation() { return this.row; }
+  async subgroups() { return ['A.1', 'A.2']; }
 }
 
 describe('Allocation refresh', () => {
@@ -138,8 +165,48 @@ describe('Allocation refresh', () => {
     expect(store.resolveCalls).toBe(1);
   });
 
-  test('a shared name stays on the picked programme', async () => {
-    expect(await AllocationRefresh.adopt('', {}, new FakeAllocationStore(1, { kind: 'ambiguous' }))).toEqual({ kind: 'stay', tried: { EEG1: 1 } });
+  test('a shared name asks which subgroup, once per version', async () => {
+    const store = new FakeAllocationStore(1, { kind: 'ambiguous' });
+    expect(await AllocationRefresh.adopt('', {}, store)).toEqual({
+      kind: 'ask', question: { courseKey: 'EEG1', version: 1 }, tried: { EEG1: 1 },
+    });
+    expect(await AllocationRefresh.adopt('', { EEG1: 1 }, store)).toEqual({ kind: 'stay', tried: { EEG1: 1 } });
+    expect(store.resolveCalls).toBe(1);
+  });
+
+  test('the subgroup a student picks settles a shared name', async () => {
+    const store = new FakeAllocationStore(1, { kind: 'ambiguous' }, alloc('A', 'A.2', 'SG23', 'SB39'));
+    store.bySubgroup = { 'A.2': { kind: 'matched', key: 'ee', version: 1 } };
+    const result = await AllocationRefresh.answer('Student Example', { courseKey: 'EEG1', version: 1 }, 'A.2', store);
+    if (result.kind !== 'adopted') throw new Error('expected adoption');
+    expect(result.profile).toMatchObject({ group: 'A', subgroup: 'A.2', courseKey: 'EEG1', rosterVersion: 1, name: 'Student Example' });
+    expect(store.subgroupsAsked).toEqual(['A.2']);
+  });
+
+  test("a subgroup none of the same-named students is in matches nobody", async () => {
+    const store = new FakeAllocationStore(1, { kind: 'ambiguous' }, alloc('A', 'A.2', 'SG23', 'SB39'));
+    store.bySubgroup = { 'A.1': { kind: 'ambiguous' } };
+    expect(await AllocationRefresh.answer('', { courseKey: 'EEG1', version: 1 }, 'A.1', store)).toEqual({ kind: 'noMatch' });
+    expect(await AllocationRefresh.answer('', { courseKey: 'EEG1', version: 1 }, 'B.4', store)).toEqual({ kind: 'noMatch' });
+  });
+
+  test("a question for a course the app can't show is never sent", async () => {
+    const store = new FakeAllocationStore(1, { kind: 'matched', key: 'dd', version: 1 });
+    expect(await AllocationRefresh.answer('', { courseKey: 'CASE3', version: 1 }, 'A.1', store)).toEqual({ kind: 'noMatch' });
+    expect(store.resolveCalls).toBe(0);
+  });
+
+  test('a re-uploaded list re-checks with the subgroup the student picked', async () => {
+    const picked = profileFromAllocation('Student Example', 'engineeringYear1', alloc('A', 'A.2', 'SG23', 'SB39'), 'ee', 1);
+    const store = new FakeAllocationStore(2, { kind: 'ambiguous' }, alloc('A', 'A.2', 'SG24', 'SB39'));
+    store.bySubgroup = { 'A.2': { kind: 'matched', key: 'ee', version: 2 } };
+    const result = await AllocationRefresh.check(picked, store);
+    expect(result.kind).toBe('updated');
+    expect(store.subgroupsAsked).toEqual(['A.2']);
+  });
+
+  test('subgroups are listed once each, in reading order', () => {
+    expect(sortedSubgroups(['B.1', 'A.10', null, 'A.2', ' A.2 ', '', 'A.1'])).toEqual(['A.1', 'A.2', 'A.10', 'B.1']);
   });
 
   test('offline leaves the list to be asked about later', async () => {
@@ -416,6 +483,38 @@ describe('Timetable changes', () => {
     expect(DublinTime.timeString(out[0].start)).toBe('10:00');
   });
 
+  describe('a change for one team', () => {
+    // A presentation slot: an added class for team A1.a only (supabase/phase48).
+    const slot = (team: string) => makeChange({ id: `t-${team}`, courseKey: 'EEG1', group: `TEAM:${team}`, kind: 'add', module: 'EEG1001',
+      title: 'Preliminary Design Presentation', dates: ['2026-11-11'], start: '14:00', end: '14:15', room: 'S378' });
+    const week = DublinTime.date('2026-11-09', '00:00');
+    const student = (team: string | null, group = 'B', subgroup = 'B.1') => new TimetableAudience('EEG1', group, subgroup, null, team);
+
+    test('reaches the team it names, whatever the capitalisation, and shows its room and time', () => {
+      const out = TimetableChanges.apply([], [slot('A1.A')], student('A1.a'), week);
+      expect(out).toHaveLength(1);
+      expect(out[0].locations).toEqual(['S378']);
+      expect(DublinTime.timeString(out[0].start)).toBe('14:00');
+    });
+
+    test('does not reach another team, or a student with no team', () => {
+      expect(TimetableChanges.apply([], [slot('A1.A')], student('A1.b'), week)).toEqual([]);
+      expect(TimetableChanges.apply([], [slot('A1.A')], student(null), week)).toEqual([]);
+    });
+
+    test('a team is never mistaken for a lab group', () => {
+      // A team called "C.2" must not reach lab subgroup C.2, nor a group-C student's team be "C".
+      expect(TimetableChanges.apply([], [slot('C.2')], student(null, 'C', 'C.2'), week)).toEqual([]);
+      expect(TimetableChanges.apply([], [slot('C.2')], student('C.2', 'A', 'A.1'), week)).toHaveLength(1);
+    });
+
+    test('a profile carries its team into the audience', () => {
+      const p = makeProfile({ name: 'S', group: 'B', subgroup: 'B.1', team: 'A1.a', courseKey: 'EEG1' });
+      expect(TimetableAudience.forProfile(p).team).toBe('A1.A');
+      expect(TimetableChanges.apply([], [slot('A1.A')], TimetableAudience.forProfile(p), week)).toHaveLength(1);
+    });
+  });
+
   test('no audience changes nothing', () => {
     const week = [ev(lab, '2026-10-14', '14:00')];
     expect(TimetableChanges.apply(week, [remove()], null, null)).toEqual(week);
@@ -499,6 +598,8 @@ describe('Timetable changes', () => {
       if (this.failing) throw new Error('offline');
       return this.list;
     }
+    async share(): Promise<string> { return 'shared-1'; }
+    async withdrawShared() {}
   }
 
   test('new changes are cached once', async () => {
@@ -607,6 +708,86 @@ describe('Auth session', () => {
     expect(session.userID).toBeNull();
     expect(secrets.size).toBe(0);
   });
+
+  test('a refresh that lands after sign-out does not sign the student back in', async () => {
+    const secrets = new Map<string, string>();
+    const store = { get: async (k: string) => secrets.get(k) ?? null, set: async (k: string, v: string) => void secrets.set(k, v), remove: async (k: string) => void secrets.delete(k) };
+    let answer: (r: Response) => void = () => undefined;
+    const fetchFn = jest.fn(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    const session = new SupabaseSession(store, () => undefined, fetchFn as unknown as typeof fetch);
+    await session.save({ accessToken: 'old', refreshToken: 'r', userID: 'u', expiresAt: Date.now() - 1000 });
+    const pending = session.accessToken({ url: 'https://x.supabase.co', anonKey: 'anon' });
+    while (fetchFn.mock.calls.length === 0) await Promise.resolve();
+    await session.clear();
+    answer(new Response(JSON.stringify(json), { status: 200 }));
+    expect(await pending).toBeNull();
+    expect(session.userID).toBeNull();
+    expect(secrets.size).toBe(0);
+  });
+
+  test('a refresh that lands after someone else signs in keeps their session', async () => {
+    const secrets = new Map<string, string>();
+    const store = { get: async (k: string) => secrets.get(k) ?? null, set: async (k: string, v: string) => void secrets.set(k, v), remove: async (k: string) => void secrets.delete(k) };
+    let answer: (r: Response) => void = () => undefined;
+    const fetchFn = jest.fn(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    const session = new SupabaseSession(store, () => undefined, fetchFn as unknown as typeof fetch);
+    await session.save({ accessToken: 'old', refreshToken: 'r', userID: 'u', expiresAt: Date.now() - 1000 });
+    const pending = session.accessToken({ url: 'https://x.supabase.co', anonKey: 'anon' });
+    while (fetchFn.mock.calls.length === 0) await Promise.resolve();
+    await session.save({ accessToken: 'theirs', refreshToken: 't', userID: 'other', expiresAt: Date.now() + 3_600_000 });
+    answer(new Response(JSON.stringify(json), { status: 200 }));
+    expect(await pending).toBe('theirs');
+    expect(session.userID).toBe('other');
+  });
+
+  describe('another tab shares the stored session', () => {
+    const config = { url: 'https://x.supabase.co', anonKey: 'anon' };
+    const setup = (fetchFn: jest.Mock) => {
+      const secrets = new Map<string, string>();
+      const store = { get: async (k: string) => secrets.get(k) ?? null, set: async (k: string, v: string) => void secrets.set(k, v), remove: async (k: string) => void secrets.delete(k) };
+      let expired = 0;
+      const session = new SupabaseSession(store, () => expired++, fetchFn as unknown as typeof fetch);
+      /** What another tab writes: the same key, straight into storage. */
+      const otherTabWrites = (s: object) => secrets.set('session', JSON.stringify(s));
+      return { secrets, session, otherTabWrites, expired: () => expired };
+    };
+
+    test('its newer session is used instead of refreshing with a spent token', async () => {
+      const fetchFn = jest.fn(async () => new Response('{}', { status: 400 }));
+      const { session, otherTabWrites, expired } = setup(fetchFn);
+      await session.save({ accessToken: 'old', refreshToken: 'spent', userID: 'u', expiresAt: Date.now() - 1000 });
+      otherTabWrites({ accessToken: 'fresh', refreshToken: 'next', userID: 'u', expiresAt: Date.now() + 3_600_000 });
+      expect(await session.accessToken(config)).toBe('fresh');
+      expect(fetchFn).not.toHaveBeenCalled();
+      expect(expired()).toBe(0);
+    });
+
+    test('a refusal while it refreshed keeps its session and the student signed in', async () => {
+      let writeFromOtherTab: (s: object) => void = () => undefined;
+      const fetchFn = jest.fn(async () => {
+        // The other tab won the race: its refresh landed while this one's was out.
+        writeFromOtherTab({ accessToken: 'fresh', refreshToken: 'next', userID: 'u', expiresAt: Date.now() + 3_600_000 });
+        return new Response('{}', { status: 400 });
+      });
+      const { session, secrets, otherTabWrites, expired } = setup(fetchFn);
+      writeFromOtherTab = otherTabWrites;
+      await session.save({ accessToken: 'old', refreshToken: 'spent', userID: 'u', expiresAt: Date.now() - 1000 });
+      expect(await session.accessToken(config)).toBe('fresh');
+      expect(session.userID).toBe('u');
+      expect(JSON.parse(secrets.get('session')!).refreshToken).toBe('next');
+      expect(expired()).toBe(0);
+    });
+
+    test("a different student's session in storage is not taken over", async () => {
+      const fetchFn = jest.fn(async () => new Response('{}', { status: 400 }));
+      const { session, otherTabWrites, expired } = setup(fetchFn);
+      await session.save({ accessToken: 'old', refreshToken: 'dead', userID: 'u', expiresAt: Date.now() - 1000 });
+      otherTabWrites({ accessToken: 'theirs', refreshToken: 't', userID: 'other', expiresAt: Date.now() + 3_600_000 });
+      expect(await session.accessToken(config)).toBeNull();
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+      expect(expired()).toBe(1);
+    });
+  });
 });
 
 test('no signal while the token is refreshed keeps the student signed in', async () => {
@@ -692,6 +873,17 @@ describe('Device storage', () => {
     const [back] = await new LocalDeadlineStore(prefs).deadlinesForModule('M');
     expect(back).toMatchObject({ title: 'T2', kind: 'exam', due: later, myLabel: 'mine', status: 'pending', gradeWeight: 25 });
     expect(back.editedAt).toBeInstanceOf(Date);
+  });
+
+  test('the local deadline store keeps details across a reload, and a deadline saved before them has none', async () => {
+    const prefs = newPrefs();
+    const d = makeDeadline({ moduleKey: 'M', title: 'T', due: new Date(Date.now() + 86_400_000), submitterID: 'me' });
+    await new LocalDeadlineStore(prefs).submit(d);
+    expect((await new LocalDeadlineStore(prefs).deadlinesForModule('M'))[0]).toMatchObject({ details: '', detailsEditedAt: null });
+    await new LocalDeadlineStore(prefs).setDetails(d.id, '  Upload to Loop  ');
+    const [back] = await new LocalDeadlineStore(prefs).deadlinesForModule('M');
+    expect(back.details).toBe('Upload to Loop');
+    expect(back.detailsEditedAt).toBeInstanceOf(Date);
   });
 });
 

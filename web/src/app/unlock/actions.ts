@@ -5,10 +5,11 @@ import type { AuthError } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { supabaseServer } from "@/lib/supabase/server";
+import { supabaseEnv } from "@/lib/supabase/env";
 
 /// `email` comes back so a wrong password doesn't also clear the address: React resets a form
 /// after its action runs.
-export type UnlockState = { error?: string; attemptsLeft?: number; email?: string } | null;
+export type UnlockState = { error?: string; attemptsLeft?: number; email?: string; needsTotp?: boolean } | null;
 
 type Cookie = { name: string; value: string; options?: Record<string, unknown> };
 
@@ -71,8 +72,8 @@ export async function signInWithEmail(_prev: UnlockState, form: FormData): Promi
 
   const jar = new Map<string, Cookie>();
   const db = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    supabaseEnv().url,
+    supabaseEnv().anonKey,
     {
       cookies: {
         getAll: () => [...jar.values()].map(({ name, value }) => ({ name, value })),
@@ -83,6 +84,19 @@ export async function signInWithEmail(_prev: UnlockState, form: FormData): Promi
 
   const { error: signInError } = await db.auth.signInWithPassword({ email, password });
   if (signInError) return { error: signInMessage(signInError), email };
+
+  // An account with two-step sign-in on holds only a password-level session until the
+  // authenticator's code is verified, and the database (phase 44) treats that session as a
+  // student's. The code is checked before the console is opened, and a session that fails
+  // it is ended rather than left in the jar.
+  const twoStep = await completeTwoStep(db, String(form.get("totp") ?? ""));
+  if (twoStep) {
+    await db.auth.signOut({ scope: "local" });
+    // The form moves to its second screen, which asks only for the code. It keeps the email
+    // and password itself and sends them again with the code, so nothing is stored between
+    // the two steps. A first pass without a code is not an error to show.
+    return { needsTotp: true, email, error: twoStep.error };
+  }
 
   const { data: opened, error } = await db.rpc("open_console_session");
   if (error || opened !== true) {
@@ -103,6 +117,37 @@ export async function signInWithEmail(_prev: UnlockState, form: FormData): Promi
   const store = await cookies();
   for (const c of jar.values()) store.set(c.name, c.value, c.options);
   redirect("/review");
+}
+
+/// Null when the session is at full strength: the account has no two-step sign-in, or the
+/// authenticator's code was right. Otherwise `{}` when the code is simply still to be asked
+/// for, or `{ error }` with what to tell the person. A check that couldn't be made counts as
+/// a failure, never as a pass.
+async function completeTwoStep(
+  db: ReturnType<typeof createServerClient>,
+  entered: string,
+): Promise<{ error?: string } | null> {
+  const { data: level, error } = await db.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (error || !level) return { error: `Couldn't check two-step sign-in (${error?.message ?? "try again"}).` };
+  if (level.nextLevel !== "aal2" || level.currentLevel === "aal2") return null;
+
+  const code = entered.replace(/\s/g, "");
+  if (code === "") return {};
+  if (!/^[0-9]{6}$/.test(code)) return { error: "Enter the six digits from your authenticator app." };
+
+  const { data: factors, error: factorError } = await db.auth.mfa.listFactors();
+  const factor = factors?.totp[0];
+  if (factorError || !factor) return { error: `Couldn't find your authenticator (${factorError?.message ?? "none set up"}).` };
+
+  const { error: verifyError } = await db.auth.mfa.challengeAndVerify({ factorId: factor.id, code });
+  if (verifyError) {
+    return {
+      error: verifyError.code === "over_request_rate_limit"
+        ? "Too many tries. Wait a few minutes, then try again."
+        : "That code didn't work. Check the time on your phone and use the newest code.",
+    };
+  }
+  return null;
 }
 
 function signInMessage(error: AuthError): string {

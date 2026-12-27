@@ -1,6 +1,8 @@
 import { CancellationStatus, verdictSource } from './cancellation';
+import { ActivityKind, cohortText, KIND_ORDER, kindLabel } from './activityCode';
 import { groupKeyOf, shortTitleOf, TimetableEvent } from './timetableEvent';
-import { addDays, daysBetween, isSameDay, startOfDay, startOfWeek } from './time';
+import { addDays, daysBetween, formatDayMonth, isSameDay, startOfDay, startOfWeek } from './time';
+import { SharedClasses } from './profile';
 import { uuid } from './uuid';
 
 export type DeadlineKind = 'assignment' | 'labReport' | 'quiz' | 'exam' | 'presentation' | 'other';
@@ -37,7 +39,10 @@ export type DeadlineStatus = 'pending' | 'verified';
 
 /** The database's limits, so a form can't offer what the server will refuse. */
 export const TITLE_LIMIT = 120;
+/** How long a deadline stays listed, under Completed → Past, once its day is over. */
+export const PAST_DEADLINE_DAYS = 14;
 export const LABEL_LIMIT = 80;
+export const DETAILS_LIMIT = 100;
 
 /** What a poster fills in, on the way in and when they edit it. */
 export interface DeadlineFields {
@@ -46,6 +51,74 @@ export interface DeadlineFields {
   due: Date;
   /** Whole percent of the module's grade. 0 means not graded. */
   gradeWeight: number;
+  /** Set only when adding: kept on this device for its poster alone. */
+  isPrivate?: boolean;
+}
+
+/**
+ * A deadline being filled in on the form, as typed. `moduleKey` is null on the Deadlines tab
+ * until a module is picked; a class page fills it in itself.
+ */
+export interface DeadlineDraft {
+  moduleKey: string | null;
+  title: string;
+  due: Date;
+  weightText: string;
+  /** This student's own name for it. Blank is none. */
+  label: string;
+}
+
+/** What's wrong with each field of a draft, in words to show under it. Empty is savable. */
+export type DraftProblems = Partial<Record<'module' | 'title' | 'due' | 'weight' | 'label', string>>;
+
+/** Where a deadline added from the Deadlines tab goes, and the student's own name for it. */
+export interface DeadlinePlacement {
+  moduleKey: string;
+  /** One class of the module (a `groupKeyOf` value), or null for the whole module. */
+  atGroupKey: string | null;
+  label: string;
+}
+
+/** One of the student's classes in a module, as the deadline form offers it. */
+export interface ClassChoice {
+  groupKey: string;
+  kind: ActivityKind;
+  /** Under its kind's heading: "L1", "T1 · Weeks 2–6, 8–12". */
+  short: string;
+  /** On its own, once picked: "Lecture L1", "Tutorial T1 · Weeks 2–6, 8–12". */
+  label: string;
+}
+
+/** A module the student can add a deadline to, and the classes of theirs it has. */
+export interface ModuleChoice {
+  key: string;
+  name: string;
+  /** Lectures first, then tutorials, labs and the rest; in number order within each. */
+  classes: ClassChoice[];
+}
+
+/**
+ * A module's classes as the form lists them, from one event of each. The group number is only
+ * said where two of the student's classes would otherwise read the same — usually they take
+ * one group of each, and "Grp 01" on every chip is noise.
+ */
+function classChoicesOf(events: TimetableEvent[]): ClassChoice[] {
+  const parts = events.map((e) => {
+    const a = e.activity;
+    const code = a.kind === '?' ? (a.activityIndex === null ? 'Class' : `Class ${a.activityIndex}`) : `${a.kind}${a.activityIndex ?? ''}`;
+    return { e, a, base: [code, ...(a.cohort ? [cohortText(a.cohort)] : [])].join(' · ') };
+  });
+  const seen = new Map<string, number>();
+  for (const p of parts) seen.set(p.base, (seen.get(p.base) ?? 0) + 1);
+  return parts
+    .sort((x, y) => KIND_ORDER.indexOf(x.a.kind) - KIND_ORDER.indexOf(y.a.kind)
+      || (x.a.activityIndex ?? 0) - (y.a.activityIndex ?? 0)
+      || (x.a.group ?? '').localeCompare(y.a.group ?? '')
+      || (x.a.cohort ?? '').localeCompare(y.a.cohort ?? ''))
+    .map(({ e, a, base }) => {
+      const short = (seen.get(base) ?? 0) > 1 && a.group ? `${base} · Grp ${a.group}` : base;
+      return { groupKey: groupKeyOf(e), kind: a.kind, short, label: a.kind === '?' ? short : `${kindLabel(a.kind)} ${short}` };
+    });
 }
 
 /** "Not graded" for 0, which is the default: an unsaid weight is not a guessed one. */
@@ -84,6 +157,15 @@ export interface Deadline {
   myLabel: string | null;
   /** Whole percent of the module's grade; 0 means not graded. */
   gradeWeight: number;
+  /**
+   * What to hand in, where, what the brief doesn't say — the one part anyone taking the
+   * module can edit, not only the poster. Empty when nobody has written any.
+   */
+  details: string;
+  /** When the details last changed. Who changed them is the console's to know, not the class's. */
+  detailsEditedAt: Date | null;
+  /** Only its poster sees it, and it never leaves their device. Absent means shared. */
+  isPrivate?: boolean;
 }
 
 export function makeDeadline(fields: {
@@ -100,6 +182,9 @@ export function makeDeadline(fields: {
   editedAt?: Date | null;
   myLabel?: string | null;
   gradeWeight?: number;
+  details?: string;
+  detailsEditedAt?: Date | null;
+  isPrivate?: boolean;
 }): Deadline {
   return {
     id: fields.id ?? uuid(),
@@ -115,7 +200,26 @@ export function makeDeadline(fields: {
     editedAt: fields.editedAt ?? null,
     myLabel: fields.myLabel ?? null,
     gradeWeight: fields.gradeWeight ?? 0,
+    details: fields.details ?? '',
+    detailsEditedAt: fields.detailsEditedAt ?? null,
+    ...(fields.isPrivate ? { isPrivate: true } : {}),
   };
+}
+
+/**
+ * "Edited 2h ago": when the details last changed, roughly, since an open box is only as
+ * good as how recently someone looked at it.
+ */
+export function detailsEditedLabel(at: Date, now: Date = new Date()): string {
+  const minutes = Math.floor((now.getTime() - at.getTime()) / 60_000);
+  if (minutes < 1) return 'Edited just now';
+  if (minutes < 60) return `Edited ${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `Edited ${hours}h ago`;
+  const days = daysBetween(at, now);
+  if (days <= 1) return 'Edited yesterday';
+  if (days < 7) return `Edited ${days} days ago`;
+  return `Edited ${formatDayMonth(at)}`;
 }
 
 /** What this student sees it called: their own name for it if they gave one. */
@@ -196,10 +300,14 @@ export function deadlineTrust(deadline: Deadline, standing: DeadlineStanding): D
  * `cancelled` is settled — the crowd cleared the bar, or an organiser said so — and the
  * class is greyed out. `reported` is short of the bar: a warning, not a fact.
  */
+/**
+ * `shared` marks a class a student shared for the course (supabase/phase61): the same votes
+ * say it isn't on at all, rather than that it was called off.
+ */
 export type ClassHighlight =
-  | { kind: 'cancelled'; reportCount: number; decidedBy: string | null }
+  | { kind: 'cancelled'; reportCount: number; decidedBy: string | null; shared?: true }
   | { kind: 'moved'; source: string }
-  | { kind: 'reported'; reportCount: number }
+  | { kind: 'reported'; reportCount: number; shared?: true }
   | { kind: 'test'; title: string }
   | { kind: 'assignment'; title: string };
 
@@ -208,11 +316,12 @@ export function highlightReason(highlight: ClassHighlight): string {
     case 'cancelled':
       // A verdict rendered as "Reported cancelled · 0 people" reads as nobody thinks it's
       // cancelled — the opposite of what it means.
-      if (highlight.decidedBy !== null) return `Cancelled · confirmed by ${highlight.decidedBy}`;
+      if (highlight.decidedBy !== null) return `${highlight.shared ? 'Not on' : 'Cancelled'} · confirmed by ${highlight.decidedBy}`;
+      if (highlight.shared) return `Not on · ${highlight.reportCount} people say so`;
       return `Cancelled · reported by ${highlight.reportCount} people`;
     case 'moved': return `Moved · ${highlight.source}`;
     case 'reported':
-      return `Reported cancelled · ${highlight.reportCount === 1 ? '1 person' : `${highlight.reportCount} people`}`;
+      return `Reported ${highlight.shared ? 'not on' : 'cancelled'} · ${highlight.reportCount === 1 ? '1 person' : `${highlight.reportCount} people`}`;
     case 'test': return `${highlight.title} today`;
     case 'assignment': return `${highlight.title} due today`;
   }
@@ -281,6 +390,23 @@ export const DeadlineRules = {
     return startOfDay(now);
   },
 
+  /**
+   * The oldest a passed deadline gets before the server deletes it (phase 52 runs the same
+   * fourteen days), so the Past list never offers one that's about to vanish mid-tap.
+   */
+  pastHorizon(now: Date = new Date()): Date {
+    return new Date(now.getTime() - PAST_DEADLINE_DAYS * 24 * 60 * 60 * 1000);
+  },
+
+  /** Due before today but within `PAST_DEADLINE_DAYS`, the most recent first: Completed's Past list. */
+  recentlyPast(deadlines: Deadline[], now: Date = new Date()): Deadline[] {
+    const floor = DeadlineRules.pastHorizon(now).getTime();
+    const ceiling = DeadlineRules.horizon(now).getTime();
+    return deadlines
+      .filter((d) => d.due.getTime() >= floor && d.due.getTime() < ceiling)
+      .sort((a, b) => b.due.getTime() - a.due.getTime());
+  },
+
   /** A submission is only accepted with a real title and a due date in the future. */
   isValid(title: string, due: Date, now: Date = new Date()): boolean {
     const length = title.trim().length;
@@ -333,11 +459,13 @@ export const DeadlineRules = {
 
   /** What (if anything) to outline this class with. */
   highlight(event: TimetableEvent, deadlines: Deadline[], cancellation: CancellationStatus): ClassHighlight | null {
+    const shared = SharedClasses.isShared(event) ? { shared: true as const } : {};
     if (cancellation.isFlagged) {
       return {
         kind: 'cancelled',
         reportCount: cancellation.reportCount,
         decidedBy: cancellation.verdict ? verdictSource(cancellation.verdict) : null,
+        ...shared,
       };
     }
     // A moved class is still on, so it never reaches the branch above — but turning up to
@@ -345,7 +473,7 @@ export const DeadlineRules = {
     if (cancellation.verdict?.state === 'moved') {
       return { kind: 'moved', source: verdictSource(cancellation.verdict) };
     }
-    if (cancellation.isReported) return { kind: 'reported', reportCount: cancellation.reportCount };
+    if (cancellation.isReported) return { kind: 'reported', reportCount: cancellation.reportCount, ...shared };
     const today = DeadlineRules.dueAt(event, deadlines);
     const test = today.find((d) => isSatInClass(d.kind));
     if (test) return { kind: 'test', title: displayTitle(test) };
@@ -380,14 +508,59 @@ export const DeadlineRules = {
   },
 
   countdown: deadlineCountdown,
+
+  /**
+   * Everything that would stop a draft saving, checked against the server's own limits so
+   * the form refuses what the database would. Both screens' forms ask this.
+   */
+  draftProblems(draft: DeadlineDraft, now: Date = new Date()): DraftProblems {
+    const problems: DraftProblems = {};
+    if (draft.moduleKey === null) problems.module = 'Choose a module.';
+    const title = draft.title.trim();
+    if (title.length === 0) problems.title = "Say what's due.";
+    else if (title.length > TITLE_LIMIT) problems.title = `Keep it to ${TITLE_LIMIT} characters.`;
+    if (draft.due.getTime() <= now.getTime()) problems.due = 'That time has passed. Pick a later one.';
+    if (DeadlineRules.parseGradeWeight(draft.weightText) === null) problems.weight = 'A whole number from 0 to 100';
+    if (draft.label.trim().length > LABEL_LIMIT) problems.label = `Keep it to ${LABEL_LIMIT} characters.`;
+    return problems;
+  },
+
+  /**
+   * The student's own modules, by name, each with its classes, from the timetable already
+   * loaded — so the Deadlines tab offers only what the student actually takes.
+   */
+  moduleChoices(events: TimetableEvent[], nameOf: (key: string) => string): ModuleChoice[] {
+    // One event per class is enough to describe it.
+    const byModule = new Map<string, Map<string, TimetableEvent>>();
+    for (const e of events) {
+      const key = DeadlineRules.moduleKey(e);
+      const classes = byModule.get(key) ?? new Map<string, TimetableEvent>();
+      if (!classes.has(groupKeyOf(e))) classes.set(groupKeyOf(e), e);
+      byModule.set(key, classes);
+    }
+    return [...byModule].map(([key, classes]) => ({
+      key,
+      name: nameOf(key),
+      classes: classChoicesOf([...classes.values()]),
+    })).sort((a, b) => a.name.localeCompare(b.name));
+  },
+
+  /** Why details can't be saved as typed, or null when they can. Blank is fine: it clears them. */
+  detailsProblem(text: string): string | null {
+    return text.trim().length > DETAILS_LIMIT ? `Keep it to ${DETAILS_LIMIT} characters.` : null;
+  },
 };
 
 /**
  * Why a student is reporting someone else's deadline. The values are the database's
  * `deadline_reports.reason` check, so they must stay in step with it.
  */
-export type DeadlineReportReason = 'offensive' | 'spam' | 'wrong' | 'other';
-export const DEADLINE_REPORT_REASONS: DeadlineReportReason[] = ['offensive', 'spam', 'wrong', 'other'];
+/**
+ * `details` is about the shared Details box, not the deadline: it flags it for a moderator
+ * without hiding anything, and anyone may raise it, the poster included.
+ */
+export type DeadlineReportReason = 'offensive' | 'spam' | 'wrong' | 'other' | 'details';
+export const DEADLINE_REPORT_REASONS: DeadlineReportReason[] = ['offensive', 'spam', 'wrong', 'other', 'details'];
 /**
  * What the Report sheet offers. `wrong` is a dispute with its own button: it's counted in
  * the open and doesn't hide the row, since a wrong date is still one the class should see.
@@ -400,17 +573,19 @@ export function reportReasonLabel(reason: DeadlineReportReason): string {
     case 'spam': return 'Spam or nonsense';
     case 'wrong': return 'The date or details are wrong';
     case 'other': return 'Something else';
+    case 'details': return 'The details are abusive or vandalised';
   }
 }
 
 // MARK: - The deadlines tab
 
-export type DeadlineSection = 'today' | 'thisWeek' | 'nextWeek' | 'later';
-export const DEADLINE_SECTIONS: DeadlineSection[] = ['today', 'thisWeek', 'nextWeek', 'later'];
+export type DeadlineSection = 'today' | 'tomorrow' | 'thisWeek' | 'nextWeek' | 'later';
+export const DEADLINE_SECTIONS: DeadlineSection[] = ['today', 'tomorrow', 'thisWeek', 'nextWeek', 'later'];
 
 export function deadlineSectionTitle(section: DeadlineSection): string {
   switch (section) {
     case 'today': return 'Today';
+    case 'tomorrow': return 'Tomorrow';
     case 'thisWeek': return 'This week';
     case 'nextWeek': return 'Next week';
     case 'later': return 'Later';
@@ -426,6 +601,7 @@ export const DeadlineSchedule = {
     const today = startOfDay(now);
     const day = startOfDay(due);
     if (day.getTime() <= today.getTime()) return 'today'; // today, and anything the day filter left
+    if (day.getTime() === addDays(today, 1).getTime()) return 'tomorrow'; // even when that's next Monday
     const thisWeekEnd = addDays(startOfWeek(today), 7);
     const nextWeekEnd = addDays(thisWeekEnd, 7);
     if (day.getTime() < thisWeekEnd.getTime()) return 'thisWeek';

@@ -1,16 +1,17 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { ask, accept, type Turn, type AskResult } from "./actions";
+import { ask, accept, previewMerge, type Turn, type AskResult, type NearMatch } from "./actions";
 import type { Proposal } from "@/lib/proposals/types";
 import { PROGRAMMES, modulesFor } from "@/lib/proposals/courses";
 import type { CourseOption } from "@/lib/proposals/catalogue";
 import { listCourses, listModules } from "./courses";
 import { Combobox } from "../combobox";
-import { csvField, ROSTER_HEADER } from "@/lib/roster/parse";
+import { csvField, extraKeysOf, extraLabel, rosterHeader } from "@/lib/roster/parse";
 import { MAX_UPLOAD_BYTES, formatBytes } from "@/lib/upload";
 import { Spinner } from "../spinner";
 import { SavedPanel } from "./saved-panel";
+import { FilePreview } from "./preview";
 import { LibraryPanel } from "./library-panel";
 import type { Reused } from "./library";
 import { audience, describeChange, weekday } from "@/lib/changes/change";
@@ -43,6 +44,8 @@ function target(p: Proposal): string {
   // Changes add up rather than replace; only an identical one is "the same thing".
   if (p.kind === "change") return `change ${JSON.stringify([p.change, p.groups])}`;
   if (p.kind === "heading") return `heading ${p.heading.moduleKey}`;
+  // Saving replaces the team slots under the same module and title, so those are the same thing.
+  if (p.kind === "schedule") return `schedule ${p.courseKey} ${p.module} ${p.title.trim().toLowerCase()} ${p.grouping ?? "team"}`;
   return `${p.kind} ${p.courseKey}`;
 }
 
@@ -51,12 +54,15 @@ function describe(p: Proposal): string {
   if (p.kind === "roster") return `${p.courseKey || "?"} class list · ${p.rows.length} students`;
   if (p.kind === "change") return describeChange(p.change, whoFor(p));
   if (p.kind === "heading") return describeHeading(p.heading);
+  if (p.kind === "schedule") return `${p.module || "?"} ${p.title || `${noun(p)} schedule`} · ${p.events.length} ${noun(p)} slots`;
   return `${p.courseKey || "?"} rotation · ${p.sessions.filter((s) => s.groups?.length).length} sessions`;
 }
 
 function blocking(p: Proposal): boolean {
   return (p.kind === "split" ? p.problems : p.findings).some((f) => f.level === "error");
 }
+
+const SCOPE_KEY = "ask.scope";
 
 const ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,.xlsx,.docx,.csv,.tsv,.txt,.md";
 
@@ -88,6 +94,7 @@ export function Ask() {
   const [draft, setDraft] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [previewing, setPreviewing] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   // What is being waited on, and since when — drives the progress line in the transcript.
@@ -108,6 +115,31 @@ export function Ask() {
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [turns, busy]);
+
+  // The programme and module chosen last time, so a refresh doesn't empty the Saved list
+  // (it shows nothing without a module). Restored after mount rather than in the initial
+  // state, which the server renders first: reading storage there would not match. Nothing
+  // is written until the restore has run, or the defaults would overwrite what was saved.
+  const [scopeReady, setScopeReady] = useState(false);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SCOPE_KEY) ?? "null");
+      const p = typeof saved?.programme === "string" && saved.programme.length <= 40 ? saved.programme : "";
+      if (p) {
+        const m = typeof saved?.module === "string" && saved.module.length <= 40 ? saved.module : "";
+        const fixed = fixedModules(p);
+        setProgramme(p);
+        // A fixed course's module is checked against its list; a DCU course's list isn't
+        // loaded yet, so its module is trusted and shown as it was.
+        setModuleKey(fixed ? (fixed.some((x) => x.code === m) ? m : "") : m);
+      }
+    } catch { /* storage blocked or unreadable: start from the defaults */ }
+    setScopeReady(true);
+  }, []);
+  useEffect(() => {
+    if (!scopeReady) return;
+    try { localStorage.setItem(SCOPE_KEY, JSON.stringify({ programme, module: moduleKey })); } catch { /* not worth failing for */ }
+  }, [scopeReady, programme, moduleKey]);
 
   useEffect(() => {
     let current = true;
@@ -143,6 +175,7 @@ export function Ask() {
   /// that seemed to do nothing.
   function choose(next: File | null) {
     setFileError(null);
+    setPreviewing(false);
     if (fileInput.current) fileInput.current.value = "";
     if (!next) { setFile(null); return; }
     if (next.size > MAX_UPLOAD_BYTES) {
@@ -275,8 +308,10 @@ export function Ask() {
               ? `${proposal.groups.length > 1 ? `${proposal.groups.length} changes` : "Change"} saved. Phones pick ${proposal.groups.length > 1 ? "them" : "it"} up when the app next opens.`
             : proposal.kind === "heading"
               ? `${proposal.heading.moduleKey} heading saved. Phones pick it up when the app next opens.`
+            : proposal.kind === "schedule"
+              ? `Schedule saved — ${proposal.events.length} ${noun(proposal)} slots. Phones show each ${noun(proposal)}'s slot on its students' timetables when the app next opens.`
             : proposal.kind === "roster"
-              ? `Class list saved — ${proposal.rows.length} students. Phones re-check on their next launch.`
+              ? `Class list ${proposal.mode === "add" ? "updated" : "saved"} — ${proposal.rows.length} students${proposal.mode === "add" ? " added to or updated on the existing list" : ""}. Phones re-check on their next launch.`
               : `Rotation saved — ${proposal.sessions.filter((s) => s.groups?.length).length} sessions.`,
         });
         setRefresh((r) => r + 1);
@@ -408,8 +443,13 @@ export function Ask() {
                 <>
                   <span className="mono">{file.name}</span>
                   <span className="dim">{formatBytes(file.size)} · ready to send</span>
-                  <button type="button" className="link" onClick={() => choose(null)} disabled={busy}
-                    aria-label={`Remove ${file.name}`}>Remove</button>
+                  <span className="attach-actions">
+                    <button type="button" className="link" onClick={() => setPreviewing(true)}
+                      aria-label={`Preview ${file.name}`}>Preview</button>
+                    <button type="button" className="link" onClick={() => choose(null)} disabled={busy}
+                      aria-label={`Remove ${file.name}`}>Remove</button>
+                  </span>
+                  {previewing && <FilePreview file={file} onClose={() => setPreviewing(false)} />}
                 </>
               ) : (
                 <span>{fileError}</span>
@@ -490,6 +530,7 @@ export function Ask() {
                 item={item}
                 others={items.filter((o) => o.no !== item.no && target(o.proposal) === target(item.proposal))}
                 onAccept={() => onAccept(item)}
+                onChange={(proposal) => update(item.no, { proposal })}
                 onDiscard={() => discard(item.no)}
                 disabled={busy}
               />
@@ -503,8 +544,8 @@ export function Ask() {
 
 /// One proposal. Open ones start expanded; a saved one folds away but stays, so the
 /// conversation keeps its record of what was accepted.
-function ProposalCard({ item, others, onAccept, onDiscard, disabled }: {
-  item: Item; others: Item[]; onAccept: () => void; onDiscard: () => void; disabled: boolean;
+function ProposalCard({ item, others, onAccept, onChange, onDiscard, disabled }: {
+  item: Item; others: Item[]; onAccept: () => void; onChange: (p: Proposal) => void; onDiscard: () => void; disabled: boolean;
 }) {
   const [open, setOpen] = useState(item.status !== "saved");
   useEffect(() => { if (item.status === "saved") setOpen(false); }, [item.status]);
@@ -527,9 +568,11 @@ function ProposalCard({ item, others, onAccept, onDiscard, disabled }: {
       {open && (
         <div className="saved-body">
           {p.kind === "split" ? <SplitPanel p={p} />
-            : p.kind === "roster" ? <RosterPanel p={p} />
+            : p.kind === "roster" ? <RosterPanel p={p} locked={item.status !== "open"} onMode={(mode) => onChange({ ...p, mode })}
+              onMatches={(matches) => onChange({ ...p, matches })} />
             : p.kind === "change" ? <ChangePanel p={p} />
             : p.kind === "heading" ? <HeadingPanel p={p} />
+            : p.kind === "schedule" ? <SchedulePanel p={p} />
             : <RotationPanel p={p} />}
 
           {item.status !== "saved" && savedTwin && (
@@ -635,8 +678,8 @@ function HeadingPanel({ p }: { p: Extract<Proposal, { kind: "heading" }> }) {
       </h2>
       <table>
         <tbody>
-          <tr><th>Now</th><td>{p.current.saved ?? p.current.dcu ?? <span className="dim">DCU's name</span>}</td></tr>
-          <tr><th>Day view</th><td>{h.title ?? p.current.dcu ?? <span className="dim">DCU's name</span>}</td></tr>
+          <tr><th>Now</th><td>{p.current.saved ?? p.current.dcu ?? <span className="dim">DCU&apos;s name</span>}</td></tr>
+          <tr><th>Day view</th><td>{h.title ?? p.current.dcu ?? <span className="dim">DCU&apos;s name</span>}</td></tr>
           <tr><th>Week grid</th><td>{p.current.abbreviation
             ? <>{p.current.abbreviation} <span className="dim">set on the Timetable page</span></>
             : <span className="dim">{h.title ?? "DCU's name"}, shortened by the app</span>}</td></tr>
@@ -686,16 +729,130 @@ function RotationPanel({ p }: { p: Extract<Proposal, { kind: "rotation" }> }) {
   );
 }
 
+/// One-off slots for teams. Team IDs aren't personal data — they are on the class list as
+/// groups are — so unlike a class list this can be shown in full.
+/// What a schedule's slots are for, in words: "team", "sitting group".
+function noun(p: Extract<Proposal, { kind: "schedule" }>): string {
+  return extraLabel(p.grouping ?? "team").toLowerCase();
+}
+
+function SchedulePanel({ p }: { p: Extract<Proposal, { kind: "schedule" }> }) {
+  const who = noun(p);
+  return (
+    <>
+      <h2>
+        {p.module || <span className="tag off">no module</span>}{" "}
+        <span className="dim">{p.title || "no title"} · {p.events.length} {who} slots · {p.fileName} · {p.readBy}</span>
+      </h2>
+      <p className="dim" style={{ fontSize: 12 }}>
+        Each {who}&rsquo;s slot is added to its students&rsquo; timetables as a class called
+        &ldquo;{p.title || "…"}&rdquo;. Accepting replaces any {who} slots already saved for {p.module || "this module"} under that name.
+      </p>
+      {p.findings.map((f, i) => (
+        <p key={i} className={f.level === "error" ? "tag off" : f.level === "warn" ? "tag warn" : "tag ok"}>{f.message}</p>
+      ))}
+      <div style={{ maxHeight: 380, overflow: "auto", marginTop: 12 }}>
+        <table>
+          <thead><tr><th>Row</th><th>{extraLabel(p.grouping ?? "team")}</th><th>Date</th><th>Time</th><th>Room</th></tr></thead>
+          <tbody>
+            {p.events.map((e) => (
+              <tr key={e.row}>
+                <td className="mono dim">{e.row}</td>
+                <td className="mono">{e.team || <span className="tag off">?</span>}</td>
+                <Cell v={e.date ? `${weekday(e.date)} ${e.date}` : null} />
+                <Cell v={e.start ? `${e.start}–${e.end ?? "?"}` : null} mono />
+                <td className="mono">{e.room ?? <span className="dim">—</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
 /// Names are shown here, to the administrator, and nowhere else: what is saved is each name
 /// reduced to a key, and what a phone downloads has no names at all.
-function RosterPanel({ p }: { p: Extract<Proposal, { kind: "roster" }> }) {
+function RosterPanel({ p, locked, onMode, onMatches }: {
+  p: Extract<Proposal, { kind: "roster" }>; locked: boolean; onMode: (m: "replace" | "add") => void;
+  onMatches: (m: Record<number, string>) => void;
+}) {
+  // When adding, the names that look like students already saved. Asked for here rather than
+  // at save time so the administrator sees them first; saving checks again.
+  const [near, setNear] = useState<NearMatch[] | null>(null);
+  const [nearError, setNearError] = useState<string | null>(null);
+  useEffect(() => {
+    if (p.mode !== "add" || !p.courseKey || locked) { setNear(null); setNearError(null); return; }
+    let cancelled = false;
+    setNear(null);
+    previewMerge(p)
+      .then((r) => { if (!cancelled) { if (r.ok) { setNear(r.near); setNearError(null); } else setNearError(r.error); } })
+      .catch(() => { if (!cancelled) setNearError("Couldn't check for similar names."); });
+    return () => { cancelled = true; };
+    // `matches` is left out on purpose: answering a question must not ask it again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.mode, p.rows, p.courseKey, locked]);
+  const answered = (row: number) => p.matches?.[row];
+  const undecided = (near ?? []).filter((n) => answered(n.row) === undefined).length;
+  const answer = (row: number, key: string) => onMatches({ ...(p.matches ?? {}), [row]: key });
   const has = (f: "studentId" | "subgroup" | "day" | "workshop" | "drawing") => p.rows.some((r) => r[f]);
+  const extras = extraKeysOf(p.rows);
+  const hasGroup = p.rows.some((r) => r.group);
   return (
     <>
       <h2>
         {p.courseKey || <span className="tag off">no programme</span>}{" "}
         <span className="dim">class list · {p.rows.length} students · {p.fileName} · {p.readBy}</span>
       </h2>
+      <fieldset disabled={locked} style={{ border: 0, padding: 0, margin: "8px 0" }}>
+        <legend className="dim">When saved</legend>
+        <label className="choice">
+          <input type="radio" name={`mode-${p.courseKey}-${p.fileName}`} checked={p.mode === "replace"} onChange={() => onMode("replace")} />
+          <span>Replace {p.courseKey || "the"} class list — students not in this file are removed</span>
+        </label>
+        <label className="choice">
+          <input type="radio" name={`mode-${p.courseKey}-${p.fileName}`} checked={p.mode === "add"} onChange={() => onMode("add")} />
+          <span>Add to the existing list — students are matched by ID, then name; what this file gives replaces
+            what was there, what it leaves empty is kept, and anyone new is added</span>
+        </label>
+      </fieldset>
+      {p.mode === "replace" && !hasGroup && !locked && (
+        <p className="tag warn">This file has no lab groups, so replacing removes every student&rsquo;s lab group. Choose Add to keep them.</p>
+      )}
+      {p.mode === "add" && nearError && <p className="tag warn">{nearError}</p>}
+      {p.mode === "add" && near && near.length > 0 && (
+        <div style={{ margin: "8px 0" }}>
+          <p className={undecided ? "tag warn" : "tag ok"}>
+            {near.length} name{near.length === 1 ? "" : "s"} in this file look{near.length === 1 ? "s" : ""} like
+            {near.length === 1 ? " a student" : " students"} already on the list.
+            {undecided ? " Say whether each is the same person before saving." : " All answered."}
+          </p>
+          {near.map((n) => {
+            const r = p.rows.find((x) => x.row === n.row);
+            const who = r ? [r.given, r.surname].filter(Boolean).join(" ") : `row ${n.row}`;
+            const current = answered(n.row);
+            return (
+              <fieldset key={n.row} disabled={locked} style={{ border: 0, padding: 0, margin: "6px 0" }}>
+                <legend>Row {n.row}: <strong>{who}</strong></legend>
+                {n.candidates.map((c) => (
+                  <label key={c.key} className="choice">
+                    <input type="radio" name={`near-${p.courseKey}-${n.row}`} checked={current === c.key} onChange={() => answer(n.row, c.key)} />
+                    <span>Same person as <span className="mono">{c.key}</span>
+                    {c.group ? ` (group ${c.group}${c.subgroup ? `, ${c.subgroup}` : ""})` : " (no lab group)"} — {c.reason}</span>
+                  </label>
+                ))}
+                <label className="choice">
+                  <input type="radio" name={`near-${p.courseKey}-${n.row}`} checked={current === ""} onChange={() => answer(n.row, "")} />
+                  <span>A different person — add as a new student</span>
+                </label>
+              </fieldset>
+            );
+          })}
+        </div>
+      )}
+      {p.mode === "add" && near === null && !nearError && !locked && p.courseKey && (
+        <p className="dim">Checking for names that look like students already on the list…</p>
+      )}
       <div className="row" style={{ margin: "8px 0" }}>
         <button type="button" onClick={() => downloadCsv(p)}>Download as CSV</button>
       </div>
@@ -710,11 +867,12 @@ function RosterPanel({ p }: { p: Extract<Proposal, { kind: "roster" }> }) {
             <tr>
               <th>Row</th><th>Surname</th><th>First name</th>
               {has("studentId") && <th>ID</th>}
-              <th>Group</th>
+              {(hasGroup || extras.length === 0) && <th>Group</th>}
               {has("subgroup") && <th>Sub</th>}
               {has("day") && <th>Day</th>}
               {has("workshop") && <th>Workshop</th>}
               {has("drawing") && <th>Drawing</th>}
+              {extras.map((k) => <th key={k}>{extraLabel(k)}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -724,11 +882,12 @@ function RosterPanel({ p }: { p: Extract<Proposal, { kind: "roster" }> }) {
                 <td>{r.surname ?? <span className="dim">—</span>}</td>
                 <td>{r.given ?? <span className="dim">—</span>}</td>
                 {has("studentId") && <td className="mono">{r.studentId ?? <span className="dim">—</span>}</td>}
-                <Cell v={r.group} />
+                {(hasGroup || extras.length === 0) && <Cell v={r.group} />}
                 {has("subgroup") && <td className="mono">{r.subgroup ?? <span className="dim">—</span>}</td>}
                 {has("day") && <td>{r.day ?? <span className="dim">—</span>}</td>}
                 {has("workshop") && <td className="mono">{r.workshop ?? <span className="dim">—</span>}</td>}
                 {has("drawing") && <td className="mono">{r.drawing ?? <span className="dim">—</span>}</td>}
+                {extras.map((k) => <td key={k} className="mono">{r.extra[k] ?? <span className="dim">—</span>}</td>)}
               </tr>
             ))}
           </tbody>
@@ -741,8 +900,10 @@ function RosterPanel({ p }: { p: Extract<Proposal, { kind: "roster" }> }) {
 /// The class list exactly as it will be saved, as CSV — the normalised form of whatever
 /// was uploaded. Built in the browser from the rows on the panel, so it is the same data.
 function downloadCsv(p: Extract<Proposal, { kind: "roster" }>) {
-  const lines = [ROSTER_HEADER, ...p.rows.map((r) =>
-    [r.surname, r.given, r.studentId, r.group, r.subgroup, r.day, r.workshop, r.drawing].map(csvField).join(","))];
+  const extras = extraKeysOf(p.rows);
+  const lines = [rosterHeader(extras), ...p.rows.map((r) =>
+    [r.surname, r.given, r.studentId, r.group, r.subgroup, r.day, r.workshop, r.drawing, ...extras.map((k) => r.extra[k])]
+      .map(csvField).join(","))];
   const url = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
   const a = document.createElement("a");
   a.href = url;

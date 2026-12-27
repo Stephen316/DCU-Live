@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "DCU Timetable",
+    "name": "DCU Live",
     "slug": "dcu-timetable",
     "owner": "s.harcourt",
     "scheme": "dcutimetable",
@@ -15,11 +15,15 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "icon": {
+        "light": "./assets/icon.png",
+        "dark": "./assets/icon-dark.png"
+      },
       "bundleIdentifier": "com.stephenh.dcutimetable",
       "supportsTablet": false,
       "requireFullScreen": true,
       "infoPlist": {
-        "CFBundleDisplayName": "DCU Timetable",
+        "CFBundleDisplayName": "DCU Live",
         "ITSAppUsesNonExemptEncryption": false
       },
       "entitlements": {
@@ -77,12 +81,14 @@
     "android": {
       "package": "com.stephenh.dcutimetable",
       "adaptiveIcon": {
-        "backgroundColor": "#172549",
+        "backgroundColor": "#7C3AED",
         "foregroundImage": "./assets/adaptive-icon.png"
       },
       "predictiveBackGestureEnabled": false
     },
     "web": {
+      "name": "DCU Live",
+      "shortName": "DCU Live",
       "favicon": "./assets/icon.png"
     },
     "plugins": [
@@ -97,7 +103,7 @@
           "resizeMode": "contain",
           "backgroundColor": "#212129",
           "dark": {
-            "image": "./assets/splash-icon.png",
+            "image": "./assets/splash-icon-dark.png",
             "backgroundColor": "#212129"
           }
         }

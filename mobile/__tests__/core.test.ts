@@ -1,11 +1,11 @@
 import { LecturerDirectory, lecturerDisplayName, lecturerInitials, makeLecturer, PagerDragState, PagerIndex, WeekdayIndex } from '../src/core/misc';
 import { parseActivityCode } from '../src/core/activityCode';
 import {
-  AccountRules, makeAccountProfile, parseDCUEmail, parseRole, PasswordValidation, PublicIdentifier, StudentNumber,
+  AccountRules, makeAccountProfile, parseDCUEmail, parseRole, parseSignInEmail, PasswordValidation, PublicIdentifier, StudentNumber,
 } from '../src/core/identity';
 import { locationDisplay, parseRoom, roomDisplayText } from '../src/core/roomLocation';
-import { ClashDetector, DaySchedule, DaySlot, DefaultDay, NextClassWindow, WeekGrid, gapLabel } from '../src/core/schedule';
-import { DublinTime, parseISO, isoSeconds } from '../src/core/time';
+import { ClashDetector, DaySchedule, DaySlot, DefaultDay, GridHours, NextClassWindow, WeekGrid, gapLabel } from '../src/core/schedule';
+import { DublinTime, parseISO, isoSeconds, WeekHeading } from '../src/core/time';
 import { compactTitleOf, EventType, isOnline, shortTitleOf } from '../src/core/timetableEvent';
 import { at, event, utc } from './helpers';
 
@@ -171,6 +171,14 @@ describe('DCU email', () => {
 
   test('strips only trailing digits', () => {
     expect(parseDCUEmail('s3an.murphy12@dcu.ie')?.nameParts).toEqual(['s3an', 'murphy']);
+  });
+
+  test('sign-in also takes the non-DCU addresses the server lets through', () => {
+    expect(parseSignInEmail(' CE1@example.ie ')?.address).toBe('ce1@example.ie');
+    expect(parseSignInEmail('stephen.harcourt2@mail.dcu.ie')?.displayName).toBe('Stephen Harcourt');
+    for (const raw of ['nodomain', '@example.ie', 'ce1@example', 'a@b@example.ie', 'ce 1@example.ie']) {
+      expect(parseSignInEmail(raw)).toBeNull();
+    }
   });
 });
 
@@ -373,6 +381,44 @@ describe('Week grid', () => {
   test('an empty day places nothing', () => expect(WeekGrid.place([])).toHaveLength(0));
 });
 
+describe('Grid hours', () => {
+  const c = (from: number, to: number) => event('', at(2026, 11, 10, Math.floor(from), (from % 1) * 60), at(2026, 11, 10, Math.floor(to), (to % 1) * 60));
+
+  test('starts an empty hour above the first class and ends with the last', () => {
+    expect(GridHours.of([c(9, 10), c(14, 16.5)])).toEqual([8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+  });
+
+  test('never starts before 8am', () => {
+    expect(GridHours.of([c(8, 9)])[0]).toBe(8);
+    const early = c(7, 9);
+    const hours = GridHours.of([early]);
+    expect(hours[0]).toBe(8);
+    expect(GridHours.clip(early, hours).start).toEqual(at(2026, 11, 10, 8));
+  });
+
+  test('never runs past 9pm', () => {
+    const late = c(19, 22);
+    const hours = GridHours.of([late]);
+    expect(hours[hours.length - 1]).toBe(21);
+    expect(GridHours.clip(late, hours)).toEqual({ start: at(2026, 11, 10, 19), end: at(2026, 11, 10, 21) });
+  });
+
+  test('a class wholly in the night is not drawn', () => {
+    expect(GridHours.shows(c(21, 22))).toBe(false);
+    expect(GridHours.shows(c(0, 1))).toBe(false);
+    expect(GridHours.shows(c(7, 8))).toBe(false);
+    expect(GridHours.shows(c(20.5, 21.5))).toBe(true);
+    expect(GridHours.of([c(0, 1), c(22, 23)])).toEqual([9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
+  });
+
+  test('a class past midnight still ends the grid at 9pm', () => {
+    const overnight = event('', at(2026, 11, 10, 20), at(2026, 11, 11, 0, 30));
+    expect(GridHours.of([c(9, 10), overnight]).slice(-1)).toEqual([21]);
+  });
+
+  test('a free day shows 9 to 6', () => expect(GridHours.of([])).toEqual([9, 10, 11, 12, 13, 14, 15, 16, 17, 18]));
+});
+
 describe('Day schedule', () => {
   const t = (hour: number, minute = 0) => at(2026, 9, 18, hour, minute);
   const e = (id: string, from: Date, to: Date) => event('EEG1001[1]L1', from, to, { id });
@@ -572,6 +618,19 @@ describe('Time', () => {
     expect(parseISO('2026-09-15T14:30:00.123456+01:00')?.getTime()).toBe(utc(2026, 9, 15, 13, 30).getTime() + 123);
     expect(parseISO('not a date')).toBeNull();
     expect(isoSeconds(utc(2026, 9, 16, 9))).toBe('2026-09-16T09:00:00Z');
+  });
+
+  test('a week is headed This, Last or Next week by its number, and further off by its month', () => {
+    // Wednesday of week 9 (Monday 2 November); the week a clock change falls in is still 7 days.
+    const now = at(2026, 11, 4, 14);
+    expect(WeekHeading.of(at(2026, 11, 2), '9', now)).toEqual({ title: 'This week', detail: 'Week 9' });
+    expect(WeekHeading.of(at(2026, 10, 26), '8', now)).toEqual({ title: 'Last week', detail: 'Week 8' });
+    expect(WeekHeading.of(at(2026, 11, 9), '10', now)).toEqual({ title: 'Next week', detail: 'Week 10' });
+    expect(WeekHeading.of(at(2026, 10, 19), '7', now)).toEqual({ title: 'Week 7', detail: 'October' });
+    expect(WeekHeading.of(at(2026, 11, 30), '13', now)).toEqual({ title: 'Week 13', detail: 'November – December' });
+    // Sunday evening is still this week; Monday morning moves it on.
+    expect(WeekHeading.of(at(2026, 11, 2), '9', at(2026, 11, 8, 23)).title).toBe('This week');
+    expect(WeekHeading.of(at(2026, 11, 2), '9', at(2026, 11, 9, 8)).title).toBe('Last week');
   });
 });
 

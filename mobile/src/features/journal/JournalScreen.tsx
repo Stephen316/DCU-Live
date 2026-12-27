@@ -8,8 +8,8 @@ import {
 } from '../../core/deadline';
 import { addDays, formatWeekdayDayMonthTime } from '../../core/time';
 import { uuid } from '../../core/uuid';
-import { PrefKey } from '../../data/storage';
-import { useModel, useNow, usePrefJSON, useServices } from '../../state/hooks';
+import { useJournal } from './useJournal';
+import { useModel, useNow, useServices } from '../../state/hooks';
 import { useWeekModel } from '../../state/root';
 import {
   AdaptiveStack, BarButton, EmptyState, Icon, IconButton, InlineAction, Label, ListScroll,
@@ -18,7 +18,8 @@ import {
 import { DropdownMenu } from '../../ui/DropdownMenu';
 import { deadlineKindIcon, deadlineTint } from '../../ui/meaning';
 import { Radius, Space, useTheme } from '../../ui/theme';
-import { DeadlineRow } from '../deadlines/DeadlineRows';
+import { DeadlineCard } from '../deadlines/DeadlineCard';
+import { DeadlineDetails } from '../deadlines/DeadlineDetails';
 import { DeadlinesModel } from '../deadlines/DeadlinesModel';
 import { DuePicker } from '../deadlines/DuePicker';
 import {
@@ -36,16 +37,17 @@ export function JournalScreen() {
   const services = useServices();
   const week = useModel(useWeekModel());
   const sharedModel = useModel(useMemo(() => new DeadlinesModel(services), [services]));
-  const [storedItems, setStoredItems] = usePrefJSON<StoredJournalItem[]>(PrefKey.journalEntries, []);
+  const [storedItems, setStoredItems] = useJournal();
   const [moduleFilter, setModuleFilter] = useState<string | null>(null);
   const [formState, setFormState] = useState<{ open: boolean; editing?: StoredJournalItem }>({ open: false });
 
+  const [openId, setOpenId] = useState<string | null>(null);
   const modules = week.loadedModuleKeys;
 
   useFocusEffect(
     useCallback(() => {
-      void sharedModel.load(modules);
-    }, [sharedModel, modules]),
+      void sharedModel.load(modules, week.deadlines);
+    }, [sharedModel, modules, week]),
   );
 
   const sharedDeadlines = useMemo(
@@ -176,6 +178,7 @@ export function JournalScreen() {
         <BarButton title="+ Add" bold onPress={() => setFormState({ open: true })} />
       </View>
       <DropdownMenu
+        label="Filter journal by module"
         visible={filterOpen}
         anchor={filterButton}
         align="center"
@@ -202,7 +205,7 @@ export function JournalScreen() {
     />
   );
 
-  if (sections.length === 0 && sharedModel.isLoading) {
+  if (sections.length === 0 && modules.length > 0 && sharedModel.isInitialLoad) {
     return (
       <View style={[styles.fill, { backgroundColor: theme.canvas }]}>
         {header}
@@ -212,7 +215,7 @@ export function JournalScreen() {
     );
   }
 
-  if (sections.length === 0) {
+  if (sections.length === 0 && !sharedModel.errorText) {
     return (
       <View style={[styles.fill, { backgroundColor: theme.canvas }]}>
         {header}
@@ -267,21 +270,13 @@ export function JournalScreen() {
                         onDelete={() => deleteManual(d.id)}
                       />
                     ) : (
-                      <DeadlineRow
+                      <DeadlineCard
                         deadline={d}
                         moduleName={moduleName}
-                        standing={sharedModel.standing(d)}
-                        isMine={sharedModel.isMine(d)}
-                        variant="schedule"
-                        actions={{
-                          onConfirm: () => void sharedModel.toggleConfirmation(d),
-                          onDispute: () => void sharedModel.toggleDispute(d),
-                          onEdit: (fields) => void sharedModel.edit(d, fields),
-                          onRename: (label) => void sharedModel.rename(d, label),
-                          onDelete: () => void sharedModel.remove(d),
-                          onReport: (reason) => void sharedModel.report(d, reason),
-                          onHideAuthor: () => void sharedModel.hideAuthor(d),
-                        }}
+                        completed={sharedModel.isCompleted(d)}
+                        disputed={sharedModel.standing(d).disputeCount > 0}
+                        onToggle={() => sharedModel.toggleCompleted(d)}
+                        onOpen={() => setOpenId(d.id)}
                       />
                     )}
                   </View>
@@ -291,6 +286,7 @@ export function JournalScreen() {
           </Section>
         ))}
       </ListScroll>
+      <DeadlineDetails open={sharedDeadlines.find((d) => d.id === openId) ?? null} model={sharedModel} onClose={() => setOpenId(null)} />
       {formModal}
     </View>
   );

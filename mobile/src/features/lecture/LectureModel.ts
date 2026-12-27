@@ -9,6 +9,10 @@ import { groupKeyOf, TimetableEvent } from '../../core/timetableEvent';
 import { errorMessage } from '../../data/rest';
 import { Services } from '../../data/services';
 import { Observable } from '../../state/hooks';
+import { shareDeadline } from '../deadlines/DeadlinesModel';
+import { DetailsEdits } from '../deadlines/DetailsEdits';
+import { CompletedDeadlines } from '../deadlines/Completed';
+import { canDelete, canEdit, Moderation, moderationFor } from '../deadlines/Moderation';
 
 /** Everything known about one class: the crowd, any verdict, and the module's deadlines. */
 export class LectureModel extends Observable {
@@ -31,17 +35,38 @@ export class LectureModel extends Observable {
   practice = false;
 
   setPractice(practice: boolean): void {
+    // The tour ending on this page (skipped, say) takes its pretend report with it, or the
+    // page goes on showing it and a real report or undo afterwards acts on it.
+    const ended = this.practice && !practice && this.beforePractice !== null;
     this.practice = practice;
+    if (ended && this.beforePractice) {
+      this.status = this.beforePractice;
+      this.beforePractice = null;
+      this.changed();
+    }
   }
 
   private readonly reporterID: string;
   /** What the page showed before a practice report, put back when it's undone. */
   private beforePractice: CancellationStatus | null = null;
 
+  readonly details: DetailsEdits;
+  private readonly completed: CompletedDeadlines;
+  /** A moderator confirms deadlines for everyone; only an admin may edit someone else's. */
+  moderation: Moderation;
+
   constructor(private readonly services: Services, readonly event: TimetableEvent, known: Deadline[] = []) {
     super();
     this.reporterID = services.reporter.current;
+    this.completed = new CompletedDeadlines(services.prefs);
+    this.details = new DetailsEdits(services, {
+      replace: (deadline) => {
+        this.deadlines = this.deadlines.map((d) => (d.id === deadline.id ? deadline : d));
+      },
+      changed: () => this.changed(),
+    });
     this.canDecide = Roles.canDecide(services.role.current);
+    this.moderation = moderationFor(services.role.current);
     this.lecturers = lecturerDirectory.lecturersFor(event);
     // Seeded from the timetable's own copy so the page opens with its banner already drawn.
     this.deadlines = DeadlineRules.upcoming(known.filter((d) => d.moduleKey === this.moduleKey));
@@ -62,6 +87,16 @@ export class LectureModel extends Observable {
 
   isMine(deadline: Deadline): boolean {
     return deadlineBelongsTo(deadline, this.reporterID);
+  }
+
+  /** Ticked off by this student, on this device. */
+  isCompleted(deadline: Deadline): boolean {
+    return this.completed.has(deadline.id);
+  }
+
+  toggleCompleted(deadline: Deadline): void {
+    this.completed.toggle(deadline.id);
+    this.changed();
   }
 
   standing(deadline: Deadline): DeadlineStanding {
@@ -85,6 +120,7 @@ export class LectureModel extends Observable {
     if (profile) {
       role.save(profile.role);
       this.canDecide = AccountRules.canDecide(profile);
+      this.moderation = moderationFor(AccountRules.isBanned(profile) ? 'student' : profile.role);
     }
     try {
       this.deadlines = DeadlineRules.upcoming(await deadlines.deadlinesForModule(this.moduleKey));
@@ -98,6 +134,8 @@ export class LectureModel extends Observable {
 
   private async busy(work: () => Promise<void>, fallback: string, reload = true): Promise<void> {
     this.isBusy = true;
+    // A new try starts clean: an old failure left up reads as this one failing too.
+    this.errorText = null;
     this.changed();
     try {
       await work();
@@ -174,19 +212,24 @@ export class LectureModel extends Observable {
     await this.busy(() => this.services.cancellations.withdraw(this.eventKey, this.reporterID), "Couldn't undo that report.");
   }
 
-  async addDeadline(fields: DeadlineFields): Promise<void> {
-    if (!DeadlineRules.isValid(fields.title, fields.due)) return;
+  async addDeadline(fields: DeadlineFields, details = ''): Promise<void> {
+    if (!DeadlineRules.isValid(fields.title, fields.due) || DeadlineRules.detailsProblem(details)) return;
     // Pinned to this class, so only this lecture or practical leads with it.
     const deadline = makeDeadline({
       moduleKey: this.moduleKey, atGroupKey: groupKeyOf(this.event), ...fields, submitterID: this.reporterID, isMine: true,
+      details: details.trim(), detailsEditedAt: details.trim() ? new Date() : null,
     });
     // Show it straight away; the reload confirms it landed.
     this.deadlines = DeadlineRules.upcoming([...this.deadlines, deadline]);
+    this.errorText = null;
     this.changed();
     try {
-      await this.services.deadlines.submit(deadline);
-      // Submitting is itself a vouch — otherwise a first-hand report reads "0 confirmed".
-      await this.services.deadlines.confirm(deadline.id, this.reporterID).catch(() => undefined);
+      await shareDeadline(this.services, deadline, this.reporterID);
+      try {
+        if (deadline.details) await this.services.deadlines.setDetails(deadline.id, deadline.details);
+      } catch (error) {
+        this.errorText = errorMessage(error, "Shared, but the details didn't save.");
+      }
     } catch (error) {
       this.errorText = errorMessage(error, "Couldn't share that deadline.");
     }
@@ -202,9 +245,21 @@ export class LectureModel extends Observable {
     }, "Couldn't send that.");
   }
 
-  async editDeadline(deadline: Deadline, fields: DeadlineFields): Promise<void> {
-    if (!this.isMine(deadline) || !DeadlineRules.isValid(fields.title, fields.due)) return;
-    await this.busy(() => this.services.deadlines.edit(deadline.id, fields), "Couldn't save that change.");
+  /** The poster's fields, then the details if they changed. A moderator's edit confirms it too. */
+  async editDeadline(deadline: Deadline, fields: DeadlineFields, details: string = deadline.details): Promise<void> {
+    if (!canEdit(this.moderation, this.isMine(deadline))) return;
+    if (!DeadlineRules.isValid(fields.title, fields.due) || DeadlineRules.detailsProblem(details)) return;
+    await this.busy(async () => {
+      await this.services.deadlines.edit(deadline.id, fields);
+      if (details.trim() !== deadline.details) await this.services.deadlines.setDetails(deadline.id, details.trim());
+      if (this.moderation.canVerify) await this.services.deadlines.verify(deadline.id, true);
+    }, "Couldn't save that change.");
+  }
+
+  /** A moderator's Confirm, or tapping it again to take it back. */
+  async toggleVerified(deadline: Deadline): Promise<void> {
+    if (!this.moderation.canVerify) return;
+    await this.busy(() => this.services.deadlines.verify(deadline.id, deadline.status !== 'verified'), "Couldn't confirm that.");
   }
 
   /** Only this student sees the name. */
@@ -216,7 +271,7 @@ export class LectureModel extends Observable {
   }
 
   async removeDeadline(deadline: Deadline): Promise<void> {
-    if (!this.isMine(deadline)) return;
+    if (!canDelete(this.moderation, this.isMine(deadline))) return;
     await this.dropThen(deadline, () => this.services.deadlines.withdraw(deadline.id, this.reporterID), "Couldn't remove that deadline.");
   }
 
@@ -234,6 +289,7 @@ export class LectureModel extends Observable {
 
   private async dropThen(deadline: Deadline, work: () => Promise<void>, fallback: string): Promise<void> {
     this.deadlines = this.deadlines.filter((d) => d.id !== deadline.id);
+    this.errorText = null;
     this.changed();
     try {
       await work();

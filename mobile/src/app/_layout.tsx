@@ -11,6 +11,8 @@ import { startWebUpdateChecks } from '../data/webUpdate';
 import { ServicesContext, usePref } from '../state/hooks';
 import { TutorialProvider } from '../features/tutorial/Tutorial';
 import { RootProvider, useRoot } from '../state/root';
+import { LoadingScreen } from '../ui/LoadingScreen';
+import { rubberBand } from '../ui/rubberBand';
 import { dark, light, ThemeContext } from '../ui/theme';
 
 void SplashScreen.preventAutoHideAsync();
@@ -33,7 +35,9 @@ export default function RootLayout() {
     return startWebUpdateChecks();
   }, []);
 
-  if (!services) return null;
+  // Reading the device is quick, but on the web this replaces the page's own loading screen
+  // (public/index.html), so it shows the same rather than flashing an empty page between them.
+  if (!services) return <BootScreen />;
   return (
     <SafeAreaProvider>
       <ServicesContext.Provider value={services}>
@@ -46,6 +50,18 @@ export default function RootLayout() {
         </Themed>
       </ServicesContext.Provider>
     </SafeAreaProvider>
+  );
+}
+
+/** Carry the page's launch theme through to hydration. */
+function BootScreen() {
+  const system = useColorScheme();
+  const scheme = Platform.OS === 'web' && typeof document !== 'undefined'
+    ? document.documentElement.dataset.boot ?? system : system;
+  return (
+    <ThemeContext.Provider value={scheme === 'dark' ? dark : light}>
+      <LoadingScreen />
+    </ThemeContext.Provider>
   );
 }
 
@@ -73,6 +89,9 @@ function Themed({ children }: { children: ReactNode }) {
     const root = document.getElementById('root');
     if (root) root.style.backgroundColor = palette.canvas;
   }, [scheme, palette]);
+
+  // In a browser the lists, menus and sheets rubber-band as a phone's scroll views do.
+  useEffect(() => (Platform.OS === 'web' ? rubberBand() : undefined), []);
 
   const navigationTheme = useMemo(() => {
     const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
@@ -115,7 +134,7 @@ function RootStack() {
         <Stack.Screen name="class/[id]" options={{ headerShown: true, title: 'Class', headerBackTitle: 'Back' }} />
       </Stack.Protected>
       <Stack.Protected guard={!inShell}>
-        <Stack.Screen name="onboarding" />
+        <Stack.Screen name="login" />
       </Stack.Protected>
     </Stack>
   );

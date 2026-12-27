@@ -102,7 +102,13 @@ export class Prefs {
 
 /** The keys the app saves under, in one place so two screens can't spell one differently. */
 export const PrefKey = {
+  journalEntries: 'journalEntries',
   signedInUser: 'signedInUser',
+  /**
+   * The account id the student's data on this device belongs to. Outlives an expired session,
+   * which forgets `signedInUser`, so a different account signing in next is noticed.
+   */
+  dataOwner: 'dataOwner',
   reporterID: 'cancellationReporterID',
   role: 'accountRole',
   studentID: 'studentID',
@@ -110,10 +116,20 @@ export const PrefKey = {
   selectedProgramme: 'selectedProgramme',
   /** `accountID:programmeIdentity` last sent to the account, so it goes up once, not per launch. */
   programmeSaved: 'programmeSaved',
+  /** `accountID:YYYY-MM-DD` last sent as the account's last-seen day, so it goes up once a day. */
+  lastSeenSent: 'lastSeenSent',
+  /** `Contributions.toldKey`s already shown on the "your report helped" card. */
+  contributionsTold: 'contributionsTold',
   /** The old "I won't attend" list. Read once, to carry it over into `timetableEdits`. */
   skipped: 'skippedEvents',
   /** `TimetableEdit[]`: classes the student added to or dropped from their own timetable. */
   timetableEdits: 'timetableEdits',
+  /** `string[]`: module codes outside the course whose classes Add class offers, "MS121". */
+  extraModules: 'extraModules',
+  /** `CustomClass[]`: classes the student set at a time of their own through Add class. */
+  customClasses: 'customClasses',
+  /** `string[]`: ids of the `timetable_changes` rows this student shared, so they can take one down. */
+  sharedClasses: 'sharedClasses',
   /** Set when an account is created here, or the tutorial asked for again; cleared once it's done. */
   tutorialDue: 'tutorialDue',
   /**
@@ -122,10 +138,24 @@ export const PrefKey = {
    */
   tutorialOfferedToExisting: 'tutorialOfferedToExisting',
   allocationTried: 'allocationTried',
-  weekShowsCalendar: 'weekShowsCalendar',
+  /** `SubgroupQuestion`: a class list where this student's name is shared, waiting for their subgroup. */
+  subgroupQuestion: 'subgroupQuestion',
+  /** `CompletedDeadlines`: the ids this student has ticked off, as a JSON array. */
+  completedDeadlines: 'completedDeadlines',
   appearance: 'appearance',
+  /** `PushKinds`: which web push notifications this browser wants. Cleared on sign-out. */
+  pushKinds: 'pushKinds',
+  /** `PushTargetsRules.signature` of what the server last saved for this browser. */
+  pushSent: 'pushSent',
   /** `AlertSettings`: how long before a class it alerts. Kept across sign-outs, like appearance. */
   classAlerts: 'classAlerts',
+  /** The id of the "DCU Live" calendar made in Google, so adding again fills the same one. */
+  googleCalendar: 'googleCalendar',
+  /**
+   * `SavedModuleIdentities`: each module code's id in DCU's timetable API, for the year they
+   * were looked up in, so a week's timetable doesn't have to look them all up again.
+   */
+  moduleIdentities: 'moduleIdentities',
   labRotation: (courseKey: string) => `labRotation:${courseKey}`,
   timetableChanges: (courseKey: string) => `timetableChanges:${courseKey}`,
   moduleSplits: 'moduleSplits',
@@ -134,5 +164,7 @@ export const PrefKey = {
   localReports: 'local:cancellationReports',
   localDeadlines: 'local:deadlines',
   localConfirmations: 'local:deadlineConfirmations',
-  journalEntries: 'journalEntries',
+  /** Deadlines only their poster sees (`PrivateDeadlineStore`), which never leave the device. */
+  privateDeadlines: 'private:deadlines',
+  privateConfirmations: 'private:deadlineConfirmations',
 } as const;

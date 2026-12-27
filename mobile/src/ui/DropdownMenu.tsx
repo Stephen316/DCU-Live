@@ -1,14 +1,16 @@
 import { RefObject, useRef, useState } from 'react';
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { Icon, Label, SheetAction, Txt } from './components';
-import { CardInset, Radius, Space, useTheme } from './theme';
+import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { dialogBackdrop, Icon, Label, SheetAction, Txt } from './components';
+import { AccessibleModal } from './AccessibleModal';
+import { CardInset, elevation, Radius, Space, useTheme, withAlpha } from './theme';
 
 /**
  * A menu that drops down from the button that opened it, its right edge under the button's,
  * as iOS's pull-down menus do — rather than a tray rising from the far end of the screen. A
  * tap outside closes it; so does choosing.
  */
-export function DropdownMenu({ visible, anchor, actions, onClose, align = 'right' }: {
+export function DropdownMenu({ label, visible, anchor, actions, onClose, align = 'right' }: {
+  label: string;
   visible: boolean;
   /** The button it hangs from. */
   anchor: RefObject<View | null>;
@@ -56,48 +58,51 @@ export function DropdownMenu({ visible, anchor, actions, onClose, align = 'right
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onShow={measure} onRequestClose={onClose} onDismiss={runPending}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close menu" />
+    <AccessibleModal label={label} visible={visible} transparent animationType="fade" onShow={measure} onRequestClose={onClose} onDismiss={runPending}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} {...dialogBackdrop} />
       {/* Drawn once it's measured, so it never flashes up in the wrong place. */}
       <View
         onLayout={place ? undefined : measure}
         accessibilityViewIsModal
         style={[
           styles.menu,
-          {
-            width,
-            maxHeight: Math.min(420, window.height - 96),
-            backgroundColor: theme.raised,
-            borderColor: theme.separator,
-            opacity: place ? 1 : 0,
-          },
+          { width, backgroundColor: theme.surface, borderColor: theme.separator, opacity: place ? 1 : 0 },
+          elevation(theme, 'float'),
           place ?? { top: 0, left: Space.s },
         ]}
       >
-        <ScrollView bounces={false}>
-          {actions.map((action, i) => (
-            <View key={action.label}>
-              {i > 0 ? <View style={[styles.hairline, { backgroundColor: theme.separator }]} /> : null}
-              <Pressable
-                accessibilityRole="menuitem"
-                accessibilityState={{ selected: !!action.selected }}
-                onPress={() => choose(action)}
-                style={({ pressed }) => [styles.row, pressed && { backgroundColor: theme.surface }]}
-              >
-                <View style={styles.choice}>
-                  {action.icon ? (
-                    <Label icon={action.icon} text={action.label} color={action.destructive ? theme.destructive : theme.ink} />
-                  ) : (
-                    <Txt numberOfLines={1} style={styles.flex} color={action.destructive ? theme.destructive : theme.ink}>{action.label}</Txt>
-                  )}
-                  {action.selected ? <Icon name="check" color={theme.accent} /> : null}
-                </View>
-              </Pressable>
-            </View>
-          ))}
-        </ScrollView>
+        {actions.map((action, i) => (
+          <View key={action.label}>
+            {i > 0 ? <View style={[styles.hairline, { backgroundColor: theme.separator }]} /> : null}
+            <Pressable
+              accessibilityRole="button"
+              aria-pressed={action.selected}
+              accessibilityState={{ selected: action.selected }}
+              accessibilityLabel={action.label}
+              onPress={() => choose(action)}
+              style={({ pressed }) => [styles.row, action.selected && { backgroundColor: withAlpha(theme.accent, theme.scheme === 'dark' ? 0.18 : 0.08) }, pressed && { backgroundColor: theme.raised }]}
+            >
+              <View style={styles.choice}>
+                {action.icon ? (
+                  <Label icon={action.icon} text={action.label} color={action.destructive ? theme.destructive : theme.ink} />
+                ) : (
+                  <Txt numberOfLines={1} style={[styles.flex, action.selected && styles.semibold]} color={action.destructive ? theme.destructive : action.selected ? theme.accent : theme.ink}>{action.label}</Txt>
+                )}
+                {action.selected ? <Icon name="check" color={theme.accent} /> : null}
+              </View>
+            </Pressable>
+          </View>
+        ))}
+        <View style={[styles.hairline, { backgroundColor: theme.separator }]} />
+        <Pressable
+          onPress={onClose}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.row, pressed && { backgroundColor: theme.raised }]}
+        >
+          <Txt color={theme.accent}>Cancel</Txt>
+        </Pressable>
       </View>
-    </Modal>
+    </AccessibleModal>
   );
 }
 
@@ -106,9 +111,9 @@ const MENU_WIDTH = 260;
 const styles = StyleSheet.create({
   // A card: its rows `CardInset.x` in, its corners concentric with what's in them.
   menu: {
-    position: 'absolute', borderRadius: Radius.card, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden',
-    shadowColor: '#000000', shadowOpacity: 0.12, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 4,
+    position: 'absolute', borderRadius: Radius.card, overflow: 'hidden',
   },
+  semibold: { fontWeight: '600' },
   row: { minHeight: 48, justifyContent: 'center', paddingHorizontal: CardInset.x },
   choice: { flexDirection: 'row', alignItems: 'center', gap: Space.s },
   flex: { flex: 1 },

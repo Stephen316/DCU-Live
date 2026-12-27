@@ -23,6 +23,8 @@ export const WebUpdate = {
 };
 
 const TRIED_KEY = 'webUpdate:tried';
+/** The offline copy's cache, as public/sw.js names it. */
+const OFFLINE_CACHE = 'dcu-timetable-app';
 
 /** The app's root, where the manifest is, as a URL ending in "/": the router moves the address off it. */
 export function webAppRoot(): string {
@@ -47,6 +49,7 @@ export function startWebUpdateChecks(): () => void {
       const root = webAppRoot();
       const response = await fetch(root, { cache: 'no-store' });
       if (!response.ok) return;
+      const page = response.clone();
       const live = WebUpdate.entryScript(await response.text());
       if (!WebUpdate.shouldReload(running, live, sessionStorage.getItem(TRIED_KEY))) return;
       // Its code downloaded first, while this build carries on, so the reload starts it from
@@ -57,6 +60,8 @@ export function startWebUpdateChecks(): () => void {
       await code.blob();
       // They may have started typing while it downloaded.
       if (typing()) return;
+      // The offline copy opens before the network, so the reload needs the new page in it.
+      if ('caches' in window && (await caches.has(OFFLINE_CACHE))) await (await caches.open(OFFLINE_CACHE)).put(root, page);
       sessionStorage.setItem(TRIED_KEY, live!);
       // The root, not a reload: Pages has only the one page, and a reload at /app/class/…
       // would get its 404. The app opens on today, as it does coming back anyway.

@@ -8,12 +8,27 @@
     <!-- Add to Home Screen: the icon, the name under it, and opening without Safari's bars. -->
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
-    <meta name="apple-mobile-web-app-title" content="Timetable" />
+    <meta name="apple-mobile-web-app-title" content="DCU Live" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <!-- The app repaints these from its own theme once it loads; this covers the first frame. -->
-    <meta name="theme-color" content="#212129" />
+    <meta name="theme-color" content="#131316" />
     <script>
+      // Match the saved theme before the first paint, even if it overrides the device.
+      let appearance;
+      try { appearance = localStorage.getItem('pref:appearance'); } catch {}
+      const darkBoot = appearance === 'dark' ||
+        (appearance !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.boot = darkBoot ? 'dark' : 'light';
+      document.querySelector('meta[name="theme-color"]').content = darkBoot ? '#131316' : '#f6f5fb';
+      const icon = document.createElement('link');
+      icon.rel = 'preload';
+      icon.as = 'image';
+      icon.id = 'boot-icon';
+      icon.href = (location.pathname.startsWith('/app/') ? '/app/' : '/') +
+        (darkBoot ? 'icon-192-dark.png' : 'icon-192.png');
+      document.head.append(icon);
+
       // The app is served from a sub-path on GitHub Pages and Expo's template has no base-path
       // placeholder, so the links above are relative. This page only ever loads at the app's
       // root, but the router then moves the URL (/app/class/…), and a relative link would
@@ -23,16 +38,11 @@
     <!-- The `react-native-web` recommended style reset: https://necolas.github.io/react-native-web/docs/setup/#root-element -->
     <style id="expo-reset">
       /* These styles make the body full-height */
-      html,
-      body {
+      html { --canvas: #f6f5fb; }
+      html[data-boot="dark"] { --canvas: #131316; }
+      html, body {
         height: 100%;
-        background-color: #eee8d5;
-      }
-      @media (prefers-color-scheme: dark) {
-        html,
-        body {
-          background-color: #212129;
-        }
+        background-color: var(--canvas);
       }
       /* These styles disable body scrolling if you are using <ScrollView> */
       body {
@@ -50,17 +60,60 @@
         display: flex;
         position: fixed;
         inset: 0;
-        background-color: #eee8d5;
+        background-color: var(--canvas);
       }
-      @media (prefers-color-scheme: dark) {
-        #root {
-          background-color: #212129;
+      /*
+        The loading screen, shown while the app's code downloads; the app draws over it when it
+        starts. It matches src/ui/LoadingScreen.tsx — icon, spinner — so the two hand over unseen.
+      */
+      .boot {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+      }
+      .boot img {
+        width: 88px;
+        height: 88px;
+        border-radius: 20px;
+      }
+      .boot .spin {
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        border: 2.5px solid rgba(88, 110, 117, 0.25);
+        border-top-color: #55526b;
+        animation: boot-spin 0.8s linear infinite;
+      }
+      html[data-boot="dark"] .boot .spin {
+        border-color: rgba(174, 178, 196, 0.25);
+        border-top-color: #b4b1c7;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .boot .spin {
+          animation-duration: 2.4s;
+        }
+      }
+      @keyframes boot-spin {
+        to {
+          transform: rotate(360deg);
         }
       }
       /* The browser's focus ring on text fields; the caret already shows which one is active. */
       input:focus,
       textarea:focus {
         outline: none;
+      }
+      /*
+        A field the browser autofills gets its own fill — a square, light blue or slate box
+        inside the rounded card. Holding the change off keeps the card's colour behind it.
+      */
+      input:-webkit-autofill,
+      input:-webkit-autofill:hover,
+      input:-webkit-autofill:focus {
+        transition: background-color 0s 600000s, color 0s 600000s;
       }
     </style>
   </head>
@@ -71,6 +124,12 @@
       You need to enable JavaScript to run this app.
     </noscript>
     <!-- The root element for your Expo app. -->
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot" role="progressbar" aria-label="Loading">
+        <img width="88" height="88" alt="" onerror="this.style.visibility = 'hidden'" />
+        <script>document.querySelector('.boot img').src = document.getElementById('boot-icon').href;</script>
+        <div class="spin"></div>
+      </div>
+    </div>
   </body>
 </html>

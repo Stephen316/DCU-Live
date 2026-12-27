@@ -14,13 +14,42 @@ export interface Allocation {
   day: string | null;
   workshop: string | null;
   drawing: string | null;
+  /** The project team on the class list ("A1.a"), if it carries one. Beside the lab group, never instead of it. */
+  team?: string | null;
+  /**
+   * Any other groupings the class list carries, keyed by kind — a class test's sitting:
+   * {"sitting_group": "S143-18NOV-1300"}. Absent when there are none. A change for
+   * `SITTING_GROUP:S143-18NOV-1300` reaches this student.
+   */
+  groupings?: Record<string, string>;
 }
 
-/** Reads a `course_allocations` row, whose group column is `grp`. */
+/** The groupings in a row's `extra` other than the team, which has a field of its own. */
+function groupingsFrom(extra: Record<string, unknown>): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(extra)) {
+    if (key !== 'team' && /^[a-z][a-z0-9_]{0,29}$/.test(key) && typeof value === 'string' && value.trim()) out[key] = value;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/**
+ * Reads a `course_allocations` row, whose group column is `grp`. A row with no lab group —
+ * a late joiner a team list added, or a student on a team-only list — is not an allocation:
+ * `null` here means "not listed", and the student is left to say which group they are in
+ * themselves rather than being given a profile with no labs in it.
+ */
 export function allocationFromRow(row: Record<string, unknown>): Allocation | null {
   if (typeof row.grp !== 'string') return null;
   const text = (v: unknown) => (typeof v === 'string' ? v : null);
-  return { group: row.grp, subgroup: text(row.subgroup), day: text(row.day), workshop: text(row.workshop), drawing: text(row.drawing) };
+  // `extra` holds the further groupings a class list carries, keyed by kind: {"team": "A1.a"}.
+  const extra = typeof row.extra === 'object' && row.extra !== null ? (row.extra as Record<string, unknown>) : {};
+  const groupings = groupingsFrom(extra);
+  return {
+    group: row.grp, subgroup: text(row.subgroup), day: text(row.day), workshop: text(row.workshop), drawing: text(row.drawing),
+    team: text(extra.team),
+    ...(groupings ? { groupings } : {}),
+  };
 }
 
 // MARK: - Student profile
@@ -55,6 +84,10 @@ export interface StudentProfile {
   workshop: string;
   /** Room, e.g. "SB39" */
   drawing: string;
+  /** Project team, e.g. "A1.a". Empty when the class list has none for them. */
+  team: string;
+  /** Other groupings from the class list, e.g. {"sitting_group": "S143-18NOV-1300"}. Absent when none. */
+  groupings?: Record<string, string>;
   /** Where the allocation came from, so a re-imported class list can be noticed. */
   courseKey: string | null;
   allocationKey: string | null;
@@ -69,6 +102,8 @@ export function makeProfile(fields: Partial<StudentProfile> & { name: string; gr
     subgroup: fields.subgroup ?? '',
     workshop: fields.workshop ?? '',
     drawing: fields.drawing ?? '',
+    team: fields.team ?? '',
+    ...(fields.groupings ? { groupings: fields.groupings } : {}),
     courseKey: fields.courseKey ?? null,
     allocationKey: fields.allocationKey ?? null,
     rosterVersion: fields.rosterVersion ?? null,
@@ -93,6 +128,8 @@ export function profileFromAllocation(
     subgroup: allocation.subgroup ?? '',
     workshop: allocation.workshop ?? '',
     drawing: allocation.drawing ?? '',
+    team: allocation.team ?? '',
+    ...(allocation.groupings ? { groupings: allocation.groupings } : {}),
     courseKey: cohortCourseKey(cohort),
     allocationKey,
     rosterVersion,
@@ -107,6 +144,8 @@ export function decodeProfile(value: unknown): StudentProfile | null {
   if (v.cohort !== undefined && !COHORTS.includes(v.cohort as Cohort)) return null;
   const text = (x: unknown) => (typeof x === 'string' ? x : '');
   const opt = (x: unknown) => (typeof x === 'string' ? x : null);
+  const groupings = typeof v.groupings === 'object' && v.groupings !== null
+    ? groupingsFrom(v.groupings as Record<string, unknown>) : undefined;
   return {
     name: v.name,
     cohort: (v.cohort as Cohort | undefined) ?? 'engineeringYear1',
@@ -114,9 +153,14 @@ export function decodeProfile(value: unknown): StudentProfile | null {
     subgroup: text(v.subgroup),
     workshop: text(v.workshop),
     drawing: text(v.drawing),
+    team: text(v.team),
+    ...(groupings ? { groupings } : {}),
     courseKey: opt(v.courseKey),
     allocationKey: opt(v.allocationKey),
-    rosterVersion: typeof v.rosterVersion === 'number' ? v.rosterVersion : null,
+    // A profile saved before teams existed has no `team` key at all, which is not the same as
+    // "no team": the class list was never asked. Version 0 matches no saved list, so the next
+    // launch reads it again once (AllocationRefresh.check) and fills the team in.
+    rosterVersion: typeof v.rosterVersion === 'number' ? ('team' in v ? v.rosterVersion : 0) : null,
   };
 }
 
@@ -245,11 +289,16 @@ export interface TimetableChange {
   room: string | null;
   /** The lecturer, as a person reads it. */
   staff: string | null;
+  /**
+   * Added by a student for everyone on their course, from Add class (supabase/phase61), rather
+   * than by the console. Classmates vote on whether it's on, and it greys out when it isn't.
+   */
+  shared: boolean;
 }
 
 export function makeChange(fields: Partial<TimetableChange> & Pick<TimetableChange, 'id' | 'courseKey' | 'kind' | 'module' | 'dates' | 'start'>): TimetableChange {
   return {
-    group: null, activityCode: null, title: null, end: null, room: null, staff: null,
+    group: null, activityCode: null, title: null, end: null, room: null, staff: null, shared: false,
     ...fields,
   };
 }
@@ -277,6 +326,7 @@ export function changeFromRow(row: Record<string, unknown>): TimetableChange | n
     end: opt(row.end_time),
     room: opt(row.room),
     staff: opt(row.staff),
+    shared: row.shared === true,
   };
 }
 
@@ -286,16 +336,37 @@ export class TimetableAudience {
   readonly subgroup: string | null;
   /** The DCU programme the student picked, "CE1". A change for it reaches them whatever their lab group. */
   readonly programme: string | null;
+  /** The student's project team in capitals, "A1.A". A change for `TEAM:A1.A` reaches them. */
+  readonly team: string | null;
+  /**
+   * The student's other groupings, IDs in capitals: {"sitting_group": "S143-18NOV-1300"}. A
+   * change for `SITTING_GROUP:S143-18NOV-1300` reaches them.
+   */
+  readonly groupings: Readonly<Record<string, string>>;
 
   constructor(
     readonly courseKey: string,
     group: string | null = null,
     subgroup: string | null = null,
     programme: string | null = null,
+    team: string | null = null,
+    groupings: Record<string, string> = {},
   ) {
     this.group = group === '' ? null : group;
     this.subgroup = subgroup === '' ? null : subgroup;
     this.programme = programme?.trim().toUpperCase() || null;
+    this.team = TimetableAudience.id(team);
+    const ids: Record<string, string> = {};
+    for (const [key, value] of Object.entries(groupings)) {
+      const id = TimetableAudience.id(value);
+      if (id) ids[key.toLowerCase()] = id;
+    }
+    this.groupings = ids;
+  }
+
+  /** A team's or other grouping's ID as changes name it: no spaces, capitals. */
+  private static id(value: string | null | undefined): string | null {
+    return value?.replace(/\s+/g, '').toUpperCase() || null;
   }
 
   /**
@@ -326,7 +397,7 @@ export class TimetableAudience {
     const course = profile.courseKey ?? cohortCourseKey(profile.cohort);
     const code = programme?.trim().toUpperCase() ?? '';
     return new TimetableAudience(course, profile.group, profile.subgroup,
-      TimetableAudience.programmeCourses[code] === course ? code : null);
+      TimetableAudience.programmeCourses[code] === course ? code : null, profile.team, profile.groupings);
   }
 
   static forCategory(category: TimetableCategory): TimetableAudience | null {
@@ -336,6 +407,16 @@ export class TimetableAudience {
   includes(change: TimetableChange): boolean {
     if (change.courseKey !== this.courseKey) return false;
     if (change.group === null) return true;
+    // A change for one team (supabase/phase48), or one member of another grouping such as a
+    // class test's sitting (phase60: SITTING_GROUP:S143-18NOV-1300), reaches those students and
+    // no one else — never matched as a lab group, so a team called "C.2" can't be mistaken for
+    // subgroup C.2.
+    const colon = change.group.indexOf(':');
+    if (colon > 0) {
+      const key = change.group.slice(0, colon).toLowerCase();
+      const mine = key === 'team' ? this.team : this.groupings[key] ?? null;
+      return mine !== null && TimetableAudience.id(change.group.slice(colon + 1)) === mine;
+    }
     return change.group === this.group || change.group === this.subgroup || change.group === this.programme;
   }
 }
@@ -402,6 +483,36 @@ export const TimetableChanges = {
   },
 };
 
+/** Every shared class's event id starts with this, so the app can tell them from the console's. */
+const SHARED_PREFIX = 'shared-';
+
+export const SharedClasses = {
+  isShared(event: TimetableEvent): boolean {
+    return event.id.startsWith(SHARED_PREFIX);
+  },
+
+  /** The `timetable_changes` row a shared class was drawn from: "shared-<uuid>-2026-11-19". */
+  changeIdOf(event: TimetableEvent): string | null {
+    if (!SharedClasses.isShared(event)) return null;
+    const rest = event.id.slice(SHARED_PREFIX.length);
+    return rest.length > 11 ? rest.slice(0, -11) : null;
+  },
+
+  /**
+   * The dates an every-week shared class is on: `date`, then the same weekday in each teaching
+   * week after the one it's in — so reading week, which isn't one, is skipped. At most 60, the
+   * most a change holds. A date in no teaching week is on that date alone.
+   */
+  weeklyDates(date: string, weekStarts: Date[]): string[] {
+    const day = (text: string) => Date.parse(`${text}T00:00:00Z`);
+    const starts = weekStarts.map((w) => DublinTime.dateString(w));
+    const home = starts.findIndex((s) => day(s) <= day(date) && day(date) < day(s) + 7 * 86_400_000);
+    if (home < 0) return [date];
+    const offset = day(date) - day(starts[home]);
+    return starts.slice(home, home + 60).map((s) => new Date(day(s) + offset).toISOString().slice(0, 10));
+  },
+};
+
 function added(change: TimetableChange, date: string): TimetableEvent | null {
   if (change.end === null) return null;
   const start = DublinTime.date(date, change.start);
@@ -409,14 +520,15 @@ function added(change: TimetableChange, date: string): TimetableEvent | null {
   if (!start || !end) return null;
   const title = change.title ?? 'Class';
   return {
-    id: `change-${change.id}-${date}`,
+    id: `${change.shared ? SHARED_PREFIX : 'change-'}${change.id}-${date}`,
     start,
     end,
     type: 'onCampus',
     locations: change.room !== null ? [change.room] : [],
     moduleName: `${title} · ${change.module}`,
     staff: change.staff !== null ? [change.staff] : [],
-    activity: parseActivityCode(change.module),
+    // A shared class names its kind in its code (MS134[1]OC/L1), as an Add class of one's own does.
+    activity: parseActivityCode(change.shared && change.activityCode ? change.activityCode : change.module),
     weekLabels: [],
   };
 }

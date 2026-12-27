@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. DCU Timetables is a small student project, so the process is light:
+Thanks for helping. DCU Live is a small student project, so the process is light:
 open an issue first for anything bigger than a typo, so we can agree on the approach before
 you spend time on it.
 
@@ -42,7 +42,7 @@ Run the same checks CI runs:
 
 ```bash
 scripts/ci.sh mobile   # type-check, lint, unit tests, full bundle
-scripts/ci.sh web      # console production build
+scripts/ci.sh web      # console lint and production build
 ```
 
 - **Keep each pull request to one change.** A fix and an unrelated refactor are two PRs.

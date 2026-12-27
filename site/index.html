@@ -2,26 +2,113 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DCU Timetable</title>
-<meta name="description" content="Your DCU timetable on your phone and your Mac. Free, for anyone with a DCU email.">
-<link rel="stylesheet" href="style.css?v=2">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>DCU Live – your DCU timetable, deadlines and class alerts</title>
+<meta name="description" content="DCU Live is a free app for your DCU timetable on your phone and your Mac, with deadlines, cancelled classes and class alerts shared by your classmates. For anyone with a DCU email.">
+<meta name="keywords" content="DCU Live, DCU timetable, DCU timetables app, Dublin City University timetable, DCU class schedule, DCU deadlines, DCU cancelled classes, DCU class alerts, DCU student app, Rubric, Redbrick Timetable, Redbrick, Loop Timetable">
+<link rel="canonical" href="https://dculive.ie/">
+<!-- No media condition: Google's favicon crawler reads this one. The two after it switch the
+     tile for light and dark pages in browsers. -->
+<link rel="icon" href="img/icon.png" sizes="192x192" type="image/png">
+<link rel="icon" href="img/icon.png" media="(prefers-color-scheme: light)">
+<link rel="icon" href="img/icon-dark.png" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DCU Live">
+<meta property="og:title" content="DCU Live – your DCU timetable, deadlines and class alerts">
+<meta property="og:description" content="Your DCU timetable on your phone and your Mac, with deadlines and cancelled classes shared by your classmates. Free, for anyone with a DCU email.">
+<meta property="og:url" content="https://dculive.ie/">
+<meta property="og:image" content="https://dculive.ie/img/phone-day-dark.png">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://dculive.ie/#website",
+      "name": "DCU Live",
+      "alternateName": ["DCU Timetable", "DCU Timetables", "DCU Timetables App"],
+      "url": "https://dculive.ie/"
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://dculive.ie/#app",
+      "name": "DCU Live",
+      "alternateName": ["DCU Timetable", "DCU Timetables", "DCU Timetables App"],
+      "description": "A free app for your Dublin City University timetable, with assignment deadlines and cancelled classes shared by your classmates. For anyone with a DCU email.",
+      "url": "https://app.dculive.ie/",
+      "applicationCategory": "EducationalApplication",
+      "operatingSystem": "Web browser, iOS, Android, macOS 14 or later",
+      "screenshot": "https://dculive.ie/img/phone-day-dark.png",
+      "isAccessibleForFree": true,
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
+      "audience": { "@type": "EducationalAudience", "educationalRole": "student" }
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://dculive.ie/#faq",
+      "mainEntity": [
+        {"@type": "Question", "name": "Is there an app for the DCU timetable?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. DCU Live is a free app that shows your own Dublin City University timetable, with your programme, groups and labs, on your phone, your computer or your Mac. It runs in your browser at app.dculive.ie, so there is nothing to install."}},
+        {"@type": "Question", "name": "Is DCU Live free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. It is free for anyone with a DCU email address, either @mail.dcu.ie or @dcu.ie. You sign in with that email."}},
+        {"@type": "Question", "name": "How do I find out if a DCU class is cancelled?", "acceptedAnswer": {"@type": "Answer", "text": "When a lecture is cancelled, a classmate reports it in DCU Live and it shows as cancelled on the timetable of everyone in that class."}},
+        {"@type": "Question", "name": "Where do the deadlines come from?", "acceptedAnswer": {"@type": "Answer", "text": "Students add assignment deadlines for their modules and classmates confirm them, so each deadline shows how many people have vouched for the date. Anything wrong or offensive can be reported."}},
+        {"@type": "Question", "name": "Is there a DCU timetable app for iPhone or Android?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Open app.dculive.ie and add it to your Home Screen: in Safari use Share, then Add to Home Screen; in Chrome use the menu, then Add to Home screen or Install app. It opens like any other app and keeps you signed in."}},
+        {"@type": "Question", "name": "Is there a DCU timetable app for Mac?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The free Mac app shows your week and your deadlines in a window of their own, with class alerts as Mac notifications. It needs macOS 14 or later."}},
+        {"@type": "Question", "name": "Is DCU Live an official DCU app?", "acceptedAnswer": {"@type": "Answer", "text": "No. It is a student project with some support from DCU, but it is not an official DCU app and is not recognised or endorsed by Dublin City University."}},
+        {"@type": "Question", "name": "How do I sign in to DCU Live?", "acceptedAnswer": {"@type": "Answer", "text": "Open the web app and use your own DCU email address. Both @mail.dcu.ie and @dcu.ie addresses are supported."}},
+        {"@type": "Question", "name": "How does DCU Live know which groups I am in?", "acceptedAnswer": {"@type": "Answer", "text": "Your groups come from the class list for your programme. If two students on that list have the same name, the app asks you to pick your lab subgroup."}},
+        {"@type": "Question", "name": "Can I see my full week at once?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Open the Week tab to see your classes laid out by day and time."}},
+        {"@type": "Question", "name": "How can I see the gaps between classes?", "acceptedAnswer": {"@type": "Answer", "text": "Open the Day view. It shows the free time between the classes on your timetable for that day."}},
+        {"@type": "Question", "name": "Where can I find the room for a class?", "acceptedAnswer": {"@type": "Answer", "text": "Tap or click the class on your timetable to open its details and see the room."}},
+        {"@type": "Question", "name": "Can I see who teaches a class?", "acceptedAnswer": {"@type": "Answer", "text": "Open the class details to see the lecturer listed for that session."}},
+        {"@type": "Question", "name": "What should I do if my timetable shows the wrong groups?", "acceptedAnswer": {"@type": "Answer", "text": "Contact DCU Live support and include your programme. Leave out your student number and password."}},
+        {"@type": "Question", "name": "What if I picked the wrong lab subgroup?", "acceptedAnswer": {"@type": "Answer", "text": "Sign out and sign back in. When the app asks you to choose a subgroup again, select the one you attend."}},
+        {"@type": "Question", "name": "What if my confirmation email never arrived?", "acceptedAnswer": {"@type": "Answer", "text": "Check the junk folder in your DCU mailbox, then use “Send the email again” in the app. Check that you entered your own DCU email address."}},
+        {"@type": "Question", "name": "How do I reset my password?", "acceptedAnswer": {"@type": "Answer", "text": "Enter your email address on the sign-in screen and choose “Forgot password?”."}},
+        {"@type": "Question", "name": "How do I tell classmates that a lecture is cancelled?", "acceptedAnswer": {"@type": "Answer", "text": "Open the lecture on your timetable, choose “Report: lecture cancelled”, and confirm the report."}},
+        {"@type": "Question", "name": "Can I undo a cancellation report?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Open the class you reported and choose “Undo my report”."}},
+        {"@type": "Question", "name": "How do I add an assignment or test deadline?", "acceptedAnswer": {"@type": "Answer", "text": "Open Deadlines and tap the plus button. Add the deadline to its module so classmates on that module can see it."}},
+        {"@type": "Question", "name": "How can I tell whether classmates confirmed a deadline?", "acceptedAnswer": {"@type": "Answer", "text": "Look at the confirmation count on the deadline. It shows how many classmates have vouched for the date."}},
+        {"@type": "Question", "name": "How do I report an incorrect or offensive deadline?", "acceptedAnswer": {"@type": "Answer", "text": "Open the three-dot menu beside the deadline and choose Report. The entry disappears from your view after you report it."}},
+        {"@type": "Question", "name": "How do I hide posts from a particular person?", "acceptedAnswer": {"@type": "Answer", "text": "Use the three-dot menu beside their deadline and choose “Hide posts from this person”. To reverse it, open Account and go to Hidden people."}},
+        {"@type": "Question", "name": "Does DCU Live have a dark mode?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The light and dark themes follow your device settings."}},
+        {"@type": "Question", "name": "How do I install the Mac app?", "acceptedAnswer": {"@type": "Answer", "text": "Download it from the Mac section and drag DCU Live into Applications. That section also explains how to open it the first time."}},
+        {"@type": "Question", "name": "Does the Mac app show class alerts?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The Mac app can show class alerts as macOS notifications."}},
+        {"@type": "Question", "name": "Can I replay the app tutorial?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Open Account and choose “Show the tutorial again”."}},
+        {"@type": "Question", "name": "How do I delete my DCU Live account?", "acceptedAnswer": {"@type": "Answer", "text": "Open Account and choose “Delete account”. The privacy policy explains what happens to content you shared."}},
+        {"@type": "Question", "name": "Where can I get help with DCU Live?", "acceptedAnswer": {"@type": "Answer", "text": "Visit Help and contact for troubleshooting and the support email address."}},
+        {"@type": "Question", "name": "Do I need to install anything to use DCU Live on a computer?", "acceptedAnswer": {"@type": "Answer", "text": "You can open DCU Live in a browser on your computer. The Mac download is optional."}}
+      ]
+    }
+  ]
+}
+</script>
+<script src="theme.js?v=3"></script>
+<link rel="stylesheet" href="landing.css?v=20">
+<link rel="stylesheet" href="react-bits.css?v=3">
+<script src="react-bits.js?v=3" defer></script>
+<link rel="stylesheet" href="assets/heading.css?v=3">
+<script src="assets/heading.js?v=3" defer></script>
 <script>
-  // Supabase sends confirmation and password-reset links back to this address, with the
-  // session in the URL fragment (#access_token=…) or a failure in its place. A fragment
-  // never reaches a server, so it is handed to the app, under app/, which reads it and
-  // carries on with signing up — the student shouldn't have to find their way there.
+  document.documentElement.className = 'js';
+
+  // Confirmation and password-reset links go straight to the app now, but links emailed before
+  // that came here, with the session in the URL fragment (#access_token=…) or a failure in its
+  // place. A fragment never reaches a server, so it is handed to the app, at app.dculive.ie,
+  // which reads it and carries on — the student shouldn't have to find their way there.
   // Everything else — anyone simply visiting the site — falls through to the page below.
   (function () {
     var hash = window.location.hash || '';
     var search = window.location.search || '';
     var carriesAuth = /[#&](access_token|error|error_code)=/.test('#' + hash.replace(/^#/, '')) ||
       /[?&](error|error_code)=/.test(search);
-    if (carriesAuth) window.location.replace('app/' + search + hash);
+    if (carriesAuth) window.location.replace('https://app.dculive.ie/' + search + hash);
   })();
 
-  // Which way in suits this device: its card goes first and only its steps show. iPadOS asks
-  // for desktop pages and says Macintosh, so a touch screen is what gives it away.
+  // Which way in suits this device: only its steps show. iPadOS asks for desktop pages and
+  // says Macintosh, so a touch screen is what gives it away.
   (function () {
     var ua = navigator.userAgent;
     var ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
@@ -31,61 +118,444 @@
 </script>
 </head>
 <body>
-<main>
-<nav><a href="index.html">DCU Timetable</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="support.html">Help and contact</a></nav>
-<h1>DCU Timetable</h1>
-<p>Your DCU timetable on your phone and your Mac: your programme, your groups and your labs, with deadlines and cancelled classes shared by your classmates. Free, for anyone with a DCU email.</p>
 
-<h2 id="get">Get the app</h2>
-<div class="get">
-  <section class="get-card get-phone" aria-labelledby="get-phone">
-    <h3 id="get-phone">On your phone</h3>
-    <p class="note">iPhone or Android. It goes on your Home Screen like any other app; there&rsquo;s no app store to search.</p>
-    <p><a class="button" href="app/">Open DCU Timetable</a></p>
-    <div class="only-ios">
-      <p>Then put it on your Home Screen, in Safari:</p>
-      <ol>
-        <li>Tap Share, the square with an arrow. In newer Safari it&rsquo;s under the &bull;&bull;&bull; button.</li>
-        <li>Tap Add to Home Screen. If it isn&rsquo;t listed, scroll down or tap More.</li>
-        <li>Tap Add. It&rsquo;s now on your Home Screen, and you stay signed in.</li>
-      </ol>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/"><picture><source media="(prefers-color-scheme: dark)" srcset="img/icon-dark.png"><img src="img/icon.png" alt="" width="28" height="28"></picture>DCU Live</a>
+    <nav aria-label="Main">
+      <a class="hide-s" href="#features">Features</a>
+      <a class="hide-s" href="#get">Get it</a>
+      <a class="hide-s" href="#faq">FAQ</a>
+      <a class="hide-s" href="/support">Help</a>
+      <a class="chip-btn" href="https://app.dculive.ie/">Open app</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero wrap" aria-labelledby="top-h">
+    <p class="pill"><span class="dot"></span>Free for anyone with a DCU email</p>
+    <h1 id="top-h" data-fold-heading>Your DCU timetable, <em>personalised.</em></h1>
+    <p class="lede">Your programme, your groups and your labs in one place &mdash; with deadlines and cancelled classes shared by your classmates.</p>
+
+    <div class="cta-wrap">
+      <a class="cta" href="https://app.dculive.ie/">
+        Open the web app
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </a>
     </div>
-    <div class="only-android">
-      <p>Then put it on your Home Screen, in Chrome:</p>
-      <ol>
-        <li>Tap &#8942; at the top right.</li>
-        <li>Tap Add to Home screen, or Install app.</li>
-        <li>Tap Add or Install.</li>
-      </ol>
-    </div>
-    <div class="only-computer scan">
-      <img src="app-qr.svg" width="148" height="148" alt="QR code that opens DCU Timetable on a phone">
-      <div>
-        <p>On a computer now? Point your phone&rsquo;s camera at the code to open it there, then add it to your Home Screen from Safari&rsquo;s Share menu, or Chrome&rsquo;s &#8942; menu.</p>
-        <p class="note">Or use it right here in your browser: <a href="app/">open DCU Timetable</a>.</p>
+    <p class="cta-note"><b>Nothing to install.</b> Runs in your browser on your phone or computer.</p>
+    <p class="sub-links">Prefer an app icon? <a href="#get">Add it to your Home Screen</a> or <a href="#get">get the Mac app</a>.</p>
+
+    <div class="stage" aria-label="The app: week view, day view and deadlines">
+      <div class="phone side left">
+        <div class="screen"><div class="status-bar" aria-hidden="true"><span>9:41</span><span class="island"></span><svg viewBox="0 0 64 16" fill="currentColor"><path d="M1 11h3v4H1zm5-3h3v7H6zm5-3h3v10h-3zm5-4h3v14h-3z"/><path d="M24 5a12 12 0 0 1 16 0l-2 2a9 9 0 0 0-12 0zm3 4a7 7 0 0 1 10 0l-2 2a4 4 0 0 0-6 0zm3 4 2-2 2 2-2 2z"/><rect x="44" y="3" width="17" height="11" rx="3" fill="none" stroke="currentColor"/><rect x="46" y="5" width="13" height="7" rx="1"/><path d="M62 6h2v5h-2z"/></svg></div><picture>
+          <source media="(prefers-color-scheme: light)" srcset="img/phone-week-light.png">
+          <img src="img/phone-week-dark.png" alt="The week view: a grid of the week's classes, Monday to Friday" width="780" height="1688">
+        </picture><div class="home-indicator" aria-hidden="true"></div></div>
+      </div>
+      <div class="phone mid">
+        <div class="screen"><div class="status-bar" aria-hidden="true"><span>9:41</span><span class="island"></span><svg viewBox="0 0 64 16" fill="currentColor"><path d="M1 11h3v4H1zm5-3h3v7H6zm5-3h3v10h-3zm5-4h3v14h-3z"/><path d="M24 5a12 12 0 0 1 16 0l-2 2a9 9 0 0 0-12 0zm3 4a7 7 0 0 1 10 0l-2 2a4 4 0 0 0-6 0zm3 4 2-2 2 2-2 2z"/><rect x="44" y="3" width="17" height="11" rx="3" fill="none" stroke="currentColor"/><rect x="46" y="5" width="13" height="7" rx="1"/><path d="M62 6h2v5h-2z"/></svg></div><picture>
+          <source media="(prefers-color-scheme: light)" srcset="img/phone-day-light.png">
+          <img src="img/phone-day-dark.png" alt="The day view: Monday's classes with the free time between them" width="780" height="1688" fetchpriority="high">
+        </picture><div class="home-indicator" aria-hidden="true"></div></div>
+      </div>
+      <div class="phone side right">
+        <div class="screen"><div class="status-bar" aria-hidden="true"><span>9:41</span><span class="island"></span><svg viewBox="0 0 64 16" fill="currentColor"><path d="M1 11h3v4H1zm5-3h3v7H6zm5-3h3v10h-3zm5-4h3v14h-3z"/><path d="M24 5a12 12 0 0 1 16 0l-2 2a9 9 0 0 0-12 0zm3 4a7 7 0 0 1 10 0l-2 2a4 4 0 0 0-6 0zm3 4 2-2 2 2-2 2z"/><rect x="44" y="3" width="17" height="11" rx="3" fill="none" stroke="currentColor"/><rect x="46" y="5" width="13" height="7" rx="1"/><path d="M62 6h2v5h-2z"/></svg></div><picture>
+          <source media="(prefers-color-scheme: light)" srcset="img/phone-deadlines-light.png">
+          <img src="img/phone-deadlines-dark.png" alt="The deadlines list: what's due today, tomorrow and next week, confirmed by classmates" width="780" height="1688">
+        </picture><div class="home-indicator" aria-hidden="true"></div></div>
       </div>
     </div>
   </section>
 
-  <section class="get-card get-mac" aria-labelledby="get-mac">
-    <h3 id="get-mac">On your Mac</h3>
-    <p class="note">Your week and deadlines in a window of their own, with class alerts as Mac notifications. macOS 14 or later.</p>
-    <p><a class="button" href="https://github.com/Stephen316/DCU-Timetables/releases/latest/download/DCU-Timetable-mac.zip">Download for Mac</a></p>
-    <ol>
-      <li>Open the download, and drag DCU Timetable into Applications.</li>
-      <li>Open it. The first time, macOS says it can&rsquo;t check the app: click Done.</li>
-      <li>Go to System Settings &rarr; Privacy &amp; Security, and click Open Anyway. You only do this once.</li>
-    </ol>
-    <p class="note only-phone">On your phone now? Copy the link below and open it on your Mac.</p>
-  </section>
-</div>
+  <section class="sec wrap" id="features" aria-labelledby="features-h">
+    <div class="sec-head rv">
+      <p class="eyebrow">What it does</p>
+      <h2 id="features-h">Everything for the week ahead.</h2>
+      <p>Built by a DCU student for DCU students. Open it, and you can see where you need to be.</p>
+    </div>
 
-<p class="share">
-  <span>Sending it to someone?</span>
-  <code id="site-link">https://stephen316.github.io/DCU-Timetables/</code>
-  <button type="button" id="copy-link">Copy link</button>
-</p>
+    <div class="bento">
+      <article class="tile wide rv" data-spotlight-card>
+        <div class="viz app-preview" aria-hidden="true">
+          <div class="preview-calendar">
+            <div class="preview-weekdays"><span></span><span class="selected">Mon<i>9</i></span><span>Tue<i>10</i></span><span>Wed<i>11</i></span><span>Thu<i>12</i></span><span>Fri<i>13</i></span></div>
+            <div class="preview-hours">
+              <span class="preview-hour">9am</span>
+              <div class="preview-class preview-maths"><b>Maths for Computing</b><span>09:00 – 10:00 · Lecture · Group 01</span><span>Business School, Room 15</span></div>
+              <span class="preview-hour">10am</span><div class="preview-free">1 hour free</div>
+              <span class="preview-hour">11am</span>
+              <div class="preview-class preview-systems"><b>Operating Systems</b><span>11:00 – 13:00 · Lecture · Group 01</span><span>Stokes Extension, Room 101</span><span>Liam Fox</span></div>
+            </div>
+          </div>
+        </div>
+        <h3>Your day, and the gaps in it</h3>
+        <p>A clean day view with the free time between classes, and a week grid when you want the whole picture.</p>
+      </article>
+
+      <article class="tile rv" style="--d:.08s" data-spotlight-card>
+        <div class="viz app-preview preview-deadlines" aria-hidden="true">
+          <div class="preview-deadline">
+            <span class="preview-check-circle"></span>
+            <div class="preview-deadline-body">
+              <b>Prototype demo</b>
+              <div class="preview-deadline-meta"><span class="preview-kind">Presentation</span><span class="preview-avatar">DI</span><span class="preview-module">Digital Innovation · 15%</span><span>20:00</span></div>
+            </div>
+          </div>
+          <div class="preview-section-label">Is it right?</div>
+          <div class="preview-confirmation">✓ <span>4 people have confirmed</span></div>
+        </div>
+        <h3>Deadlines your class confirms</h3>
+        <p>Add a deadline and classmates vouch for it, so you know the date is right.</p>
+      </article>
+
+      <article class="tile rv" data-spotlight-card>
+        <div class="viz app-preview" aria-hidden="true">
+          <div class="preview-class preview-cancelled">
+            <div class="preview-cancelled-text"><b>Operating Systems</b><span>11:00 – 13:00 · Lecture · Group 01</span><span>Stokes Extension, Room 101</span><span class="preview-status">⊗ Reported cancelled</span></div>
+          </div>
+        </div>
+        <h3>Cancelled? You&rsquo;ll know.</h3>
+        <p>When a lecture is off, someone in your class reports it and it shows on your timetable.</p>
+      </article>
+
+      <article class="tile rv" style="--d:.08s" data-spotlight-card>
+        <div class="viz">
+          <div class="swatches" role="group" aria-label="Page theme">
+            <button type="button" class="sw d" data-theme-choice="dark" aria-pressed="false">Dark</button>
+            <button type="button" class="sw l" data-theme-choice="light" aria-pressed="false">Light</button>
+          </div>
+        </div>
+        <h3>Light and dark</h3>
+        <p>Follows your device, and stays easy to read on the walk to a lecture.</p>
+      </article>
+
+      <article class="tile rv" style="--d:.16s" data-spotlight-card>
+        <div class="viz student-id-preview" aria-hidden="true">
+          <div class="student-id-scan">
+            <img src="assets/student-id.svg" alt="" width="479" height="304" loading="lazy">
+            <span class="scan-corner top-left"></span>
+            <span class="scan-corner top-right"></span>
+            <span class="scan-corner bottom-left"></span>
+            <span class="scan-corner bottom-right"></span>
+          </div>
+        </div>
+        <h3>Scan your student ID</h3>
+        <p>All you have to do is scan your student id, and it's ready to go.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="sec wrap" id="faq" aria-labelledby="faq-h">
+    <div class="sec-head rv">
+      <p class="eyebrow">Questions</p>
+      <h2 id="faq-h">Before you open it.</h2>
+      <p>The short answers. For anything else, see <a href="/support">Help and contact</a>.</p>
+    </div>
+
+    <ul class="faq" id="faq-list" role="list">
+      <li class="qa">
+        <h3>Is there an app for the DCU timetable?</h3>
+        <p><b>Yes.</b> DCU Live is a free app that shows your own Dublin City University timetable, with your programme, groups and labs, on your phone, your computer or your Mac. It runs in your browser at <a href="https://app.dculive.ie/">app.dculive.ie</a>, so there is nothing to install.</p>
+      </li>
+      <li class="qa">
+        <h3>Is DCU Live free?</h3>
+        <p><b>Yes.</b> It is free for anyone with a DCU email address, either @mail.dcu.ie or @dcu.ie. You sign in with that email.</p>
+      </li>
+      <li class="qa">
+        <h3>How do I find out if a DCU class is cancelled?</h3>
+        <p>When a lecture is cancelled, a classmate reports it in DCU Live and it shows as cancelled on the timetable of everyone in that class.</p>
+      </li>
+      <li class="qa">
+        <h3>Where do the deadlines come from?</h3>
+        <p>Students add assignment deadlines for their modules and classmates confirm them, so each deadline shows how many people have vouched for the date. Anything wrong or offensive can be reported.</p>
+      </li>
+      <li class="qa">
+        <h3>Is there a DCU timetable app for iPhone or Android?</h3>
+        <p><b>Yes.</b> Open <a href="https://app.dculive.ie/">app.dculive.ie</a> and add it to your Home Screen: in Safari use Share, then Add to Home Screen; in Chrome use the menu, then Add to Home screen or Install app. It opens like any other app and keeps you signed in.</p>
+      </li>
+      <li class="qa">
+        <h3>Is there a DCU timetable app for Mac?</h3>
+        <p><b>Yes.</b> The free <a href="#get-mac">Mac app</a> shows your week and your deadlines in a window of their own, with class alerts as Mac notifications. It needs macOS 14 or later.</p>
+      </li>
+      <li class="qa">
+        <h3>Is DCU Live an official DCU app?</h3>
+        <p><b>No.</b> It is a student project with some support from DCU, but it is not an official DCU app and is not recognised or endorsed by Dublin City University.</p>
+      </li>
+      <li class="qa">
+        <h3>How do I sign in to DCU Live?</h3>
+        <p>Open <a href="https://app.dculive.ie/">the web app</a> and use your own DCU email address. Both @mail.dcu.ie and @dcu.ie addresses are supported.</p>
+      </li>
+      <li class="qa">
+        <h3>How does DCU Live know which groups I am in?</h3>
+        <p>Your groups come from the class list for your programme. If two students on that list have the same name, the app asks you to pick your lab subgroup.</p>
+      </li>
+      <li class="qa">
+        <h3>Can I see my full week at once?</h3>
+        <p>Yes. Open the Week tab to see your classes laid out by day and time.</p>
+      </li>
+      <li class="qa">
+        <h3>How can I see the gaps between classes?</h3>
+        <p>Open the Day view. It shows the free time between the classes on your timetable for that day.</p>
+      </li>
+      <li class="qa">
+        <h3>Where can I find the room for a class?</h3>
+        <p>Tap or click the class on your timetable to open its details and see the room.</p>
+      </li>
+      <li class="qa">
+        <h3>Can I see who teaches a class?</h3>
+        <p>Open the class details to see the lecturer listed for that session.</p>
+      </li>
+      <li class="qa">
+        <h3>What should I do if my timetable shows the wrong groups?</h3>
+        <p>Contact <a href="/support">DCU Live support</a> and include your programme. Leave out your student number and password.</p>
+      </li>
+      <li class="qa">
+        <h3>What if I picked the wrong lab subgroup?</h3>
+        <p>Sign out and sign back in. When the app asks you to choose a subgroup again, select the one you attend.</p>
+      </li>
+      <li class="qa">
+        <h3>What if my confirmation email never arrived?</h3>
+        <p>Check the junk folder in your DCU mailbox, then use “Send the email again” in the app. Check that you entered your own DCU email address.</p>
+      </li>
+      <li class="qa">
+        <h3>How do I reset my password?</h3>
+        <p>Enter your email address on the sign-in screen and choose “Forgot password?”.</p>
+      </li>
+      <li class="qa">
+        <h3>How do I tell classmates that a lecture is cancelled?</h3>
+        <p>Open the lecture on your timetable, choose “Report: lecture cancelled”, and confirm the report.</p>
+      </li>
+      <li class="qa">
+        <h3>Can I undo a cancellation report?</h3>
+        <p>Yes. Open the class you reported and choose “Undo my report”.</p>
+      </li>
+      <li class="qa">
+        <h3>How do I add an assignment or test deadline?</h3>
+        <p>Open Deadlines and tap the plus button. Add the deadline to its module so classmates on that module can see it.</p>
+      </li>
+      <li class="qa">
+        <h3>How can I tell whether classmates confirmed a deadline?</h3>
+        <p>Look at the confirmation count on the deadline. It shows how many classmates have vouched for the date.</p>
+      </li>
+      <li class="qa">
+        <h3>How do I report an incorrect or offensive deadline?</h3>
+        <p>Open the three-dot menu beside the deadline and choose Report. The entry disappears from your view after you report it.</p>
+      </li>
+      <li class="qa">
+        <h3>How do I hide posts from a particular person?</h3>
+        <p>Use the three-dot menu beside their deadline and choose “Hide posts from this person”. To reverse it, open Account and go to Hidden people.</p>
+      </li>
+      <li class="qa">
+        <h3>Does DCU Live have a dark mode?</h3>
+        <p>Yes. The light and dark themes follow your device settings.</p>
+      </li>
+      <li class="qa">
+        <h3>How do I install the Mac app?</h3>
+        <p>Download it from the <a href="#get-mac">Mac section</a> and drag DCU Live into Applications. That section also explains how to open it the first time.</p>
+      </li>
+      <li class="qa">
+        <h3>Does the Mac app show class alerts?</h3>
+        <p>Yes. The Mac app can show class alerts as macOS notifications.</p>
+      </li>
+      <li class="qa">
+        <h3>Can I replay the app tutorial?</h3>
+        <p>Yes. Open Account and choose “Show the tutorial again”.</p>
+      </li>
+      <li class="qa">
+        <h3>How do I delete my DCU Live account?</h3>
+        <p>Open Account and choose “Delete account”. The <a href="/privacy">privacy policy</a> explains what happens to content you shared.</p>
+      </li>
+      <li class="qa">
+        <h3>Where can I get help with DCU Live?</h3>
+        <p>Visit <a href="/support">Help and contact</a> for troubleshooting and the support email address.</p>
+      </li>
+      <li class="qa">
+        <h3>Do I need to install anything to use DCU Live on a computer?</h3>
+        <p>You can open <a href="https://app.dculive.ie/">DCU Live</a> in a browser on your computer. The Mac download is optional.</p>
+      </li>
+    </ul>
+    <p class="faq-status" id="faq-status" role="status"></p>
+    <button class="btn faq-more" type="button" id="faq-more" aria-controls="faq-list" hidden>
+      More
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6"/></svg>
+    </button>
+  </section>
+
+  <section class="sec wrap" id="get" aria-labelledby="get-h">
+    <div class="sec-head rv">
+      <p class="eyebrow">Get it</p>
+      <h2 id="get-h">Start in your browser. Keep it wherever.</h2>
+    </div>
+
+    <div class="ways">
+      <article class="way main rv" data-spotlight-card>
+        <span class="tag">Fastest</span>
+        <h3>The web app</h3>
+        <p>Open it on any phone or computer &mdash; there&rsquo;s no app store to search and nothing to download. Sign in with your DCU email and you&rsquo;re in.</p>
+        <a class="btn primary" href="https://app.dculive.ie/">Open the web app
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </a>
+      </article>
+
+      <article class="way rv" style="--d:.08s" aria-labelledby="get-phone" data-spotlight-card>
+        <span class="tag">Phone</span>
+        <h3 id="get-phone">Add it to your Home Screen</h3>
+        <p>iPhone or Android. It sits next to your other apps and you stay signed in.</p>
+        <div class="only-ios">
+          <p class="note">In Safari:</p>
+          <ol>
+            <li>Tap Share, the square with an arrow. In newer Safari it&rsquo;s under the &bull;&bull;&bull; button.</li>
+            <li>Tap Add to Home Screen. If it isn&rsquo;t listed, scroll down or tap More.</li>
+            <li>Tap Add.</li>
+          </ol>
+        </div>
+        <div class="only-android">
+          <p class="note">In Chrome:</p>
+          <ol>
+            <li>Tap &#8942; at the top right.</li>
+            <li>Tap Add to Home screen, or Install app.</li>
+            <li>Tap Add or Install.</li>
+          </ol>
+        </div>
+        <div class="only-computer scan">
+          <img src="app-qr.svg" width="112" height="112" alt="QR code that opens DCU Live on a phone">
+          <p>On a computer? Scan with your phone&rsquo;s camera, then add it to your Home Screen from Safari&rsquo;s Share menu or Chrome&rsquo;s &#8942; menu.</p>
+        </div>
+      </article>
+
+      <article class="way rv" style="--d:.16s" aria-labelledby="get-mac" data-spotlight-card>
+        <span class="tag">Mac</span>
+        <h3 id="get-mac">The Mac app</h3>
+        <p>Your week and deadlines in a window of their own, with class alerts as Mac notifications. macOS 14 or later.</p>
+        <a class="btn" href="https://github.com/Stephen316/DCU-Timetables/releases/latest/download/DCU-Timetable-mac.zip">Download for Mac</a>
+        <ol>
+          <li>Open the download and drag DCU Live into Applications.</li>
+          <li>Open it. The first time, macOS says it can&rsquo;t check the app: click Done.</li>
+          <li>Go to System Settings &rarr; Privacy &amp; Security and click Open Anyway. Once only.</li>
+        </ol>
+        <p class="note only-phone">On your phone now? Copy the link at the bottom of the page and open it on your Mac.</p>
+      </article>
+    </div>
+
+    <div class="final rv">
+      <h2>Ready for next week?</h2>
+      <div class="cta-wrap">
+        <a class="cta" href="https://app.dculive.ie/">
+          Open the web app
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <a class="brand" href="/"><picture><source media="(prefers-color-scheme: dark)" srcset="img/icon-dark.png"><img src="img/icon.png" alt="" width="28" height="28"></picture>DCU Live</a>
+      <nav aria-label="Footer"><a href="/privacy">Privacy policy</a><a href="/terms">Terms of use</a><a href="/support">Help and contact</a></nav>
+    </div>
+    <p class="share">
+      <span>Sending it to someone?</span>
+      <code id="site-link">https://dculive.ie/</code>
+      <button type="button" id="copy-link">Copy link</button>
+    </p>
+    <p class="legal">A student project with some support from DCU. Not an official DCU app, and not recognised or endorsed by Dublin City University.</p>
+    <p class="seo-keywords">DCU Live &middot; DCU timetable &middot; DCU timetables app &middot; Dublin City University timetable &middot; DCU class schedule &middot; DCU lecture timetable &middot; DCU deadlines &middot; DCU assignment deadlines &middot; DCU cancelled classes &middot; DCU class alerts &middot; DCU student app &middot; DCU timetable on iPhone and Mac Rubric &middot; Redbrick Timetable &middot; Redbrick &middot; Loop Timetable</p>
+  </div>
+</footer>
+
 <script>
+  (function () {
+    const batchSize = 5;
+    const list = document.getElementById('faq-list');
+    const questions = Array.from(list.children);
+    const button = document.getElementById('faq-more');
+    const status = document.getElementById('faq-status');
+    let shown = batchSize;
+
+    questions.slice(shown).forEach(question => { question.hidden = true; });
+    button.hidden = questions.length <= shown;
+
+    button.addEventListener('click', () => {
+      const nextQuestions = questions.slice(shown, shown + batchSize);
+      nextQuestions.forEach(question => { question.hidden = false; });
+      shown += nextQuestions.length;
+      status.textContent = 'Showing ' + shown + ' of ' + questions.length + ' questions.';
+
+      const remaining = questions.length - shown;
+      if (remaining === 0) {
+        const firstHeading = nextQuestions[0].querySelector('h3');
+        firstHeading.tabIndex = -1;
+        firstHeading.focus();
+        button.hidden = true;
+      }
+    });
+  })();
+
+  // One forward-only pass between the phones entering fully and leaving at the top.
+  (function () {
+    var stage = document.querySelector('.stage');
+    var phones = Array.from(stage.querySelectorAll('.phone'));
+    var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    var phase = 0;
+    var queued = false;
+    var swapping = false;
+    var measuredWidth = 0;
+    var rangeStart = 0;
+    var rangeLength = 1;
+    phones.forEach(function (phone, index) { phone.setAttribute('data-slot', index); });
+    stage.setAttribute('data-ready', 'true');
+
+    function measure() {
+      // Mobile browser chrome changes viewport height during scroll. Keep the
+      // boundaries fixed until the layout width changes (including rotation).
+      if (measuredWidth === window.innerWidth) return;
+      measuredWidth = window.innerWidth;
+      var top = stage.getBoundingClientRect().top + window.scrollY;
+      var height = Math.max.apply(null, phones.map(function (phone) { return phone.offsetHeight; })) + 56;
+      rangeLength = window.innerHeight - height;
+      if (rangeLength <= 0) rangeLength = window.innerHeight * .5;
+      rangeStart = top - rangeLength;
+    }
+    function update() {
+      queued = false;
+      measure();
+      if (phase === 2 || swapping || reducedMotion.matches) return;
+      var progress = Math.max(0, Math.min(1, (window.scrollY - rangeStart) / rangeLength));
+      var next = progress >= 2 / 3 ? 2 : progress >= 1 / 3 ? 1 : 0;
+      if (next <= phase) return;
+      // Never skip the middle phone or interrupt a transition on a fast swipe.
+      swapping = true;
+      var returning = stage.querySelector('[data-slot="0"]');
+      returning.classList.add('is-wrapping');
+      phase += 1;
+      phones.forEach(function (phone, index) {
+        phone.setAttribute('data-slot', (index - phase + 3) % 3);
+      });
+      window.setTimeout(function () {
+        returning.classList.remove('is-wrapping');
+        swapping = false;
+        if (phase === 2) {
+          window.removeEventListener('scroll', schedule);
+          window.removeEventListener('resize', schedule);
+        } else {
+          schedule();
+        }
+      }, 260);
+    }
+    function schedule() {
+      if (!queued) { queued = true; window.requestAnimationFrame(update); }
+    }
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    reducedMotion.addEventListener('change', schedule);
+    update();
+  })();
+
   // Copy where it can be, a selected link where it can't, so the link can be copied by hand.
   (function () {
     var button = document.getElementById('copy-link');
@@ -97,14 +567,17 @@
       else select();
     });
   })();
-</script>
 
-<p class="note">An independent student project. Not affiliated with or endorsed by Dublin City University.</p>
-<ul>
-  <li><a href="privacy.html">Privacy policy</a></li>
-  <li><a href="terms.html">Terms of use</a></li>
-  <li><a href="support.html">Help and contact</a></li>
-</ul>
-</main>
+  // Fade sections in as they scroll into view. Anything already on screen, or a browser
+  // without IntersectionObserver, just shows.
+  (function () {
+    var items = document.querySelectorAll('.rv');
+    if (!('IntersectionObserver' in window)) { items.forEach(function (el) { el.classList.add('in'); }); return; }
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
+    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+    items.forEach(function (el) { io.observe(el); });
+  })();
+</script>
 </body>
 </html>

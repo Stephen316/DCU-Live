@@ -22,6 +22,36 @@ export function supabaseConfigFromEnv(env: Record<string, string | undefined>): 
   return { url: url.replace(/\/+$/, ''), anonKey };
 }
 
+/**
+ * What to tell the student when a request got no answer at all. A browser that reports itself
+ * online wasn't stopped by the student's connection, so it isn't told to check it; where
+ * connectivity can't be known (the native app) the connection is still the likeliest cause.
+ */
+export function noAnswerMessage(): string {
+  const online = typeof navigator !== 'undefined' ? navigator.onLine : undefined;
+  return online === true
+    ? "Couldn't reach the server. It may be down for a moment — try again shortly."
+    : "Couldn't reach the server. Check your internet connection and try again.";
+}
+
+/**
+ * Whether the configured server address is a bare origin like `https://xyz.supabase.co`.
+ * A stray newline or pasted text makes every request fail with the same error an offline
+ * phone gets, so it is caught before any request is made.
+ */
+export function isCleanServerAddress(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+      parsed.pathname === '/' && !parsed.search && !parsed.hash &&
+      parsed.origin.toLowerCase() === url.replace(/\/+$/, '').toLowerCase()
+    );
+  } catch {
+    return false;
+  }
+}
+
 // MARK: - Events
 
 type Handler = () => void;
@@ -145,6 +175,12 @@ export class SupabaseSession {
    * phone with no signal stays signed in and simply fails the request.
    */
   async accessToken(config: SupabaseConfig): Promise<string | null> {
+    if (!this.cached) return null;
+    if (isSessionValid(this.cached)) return this.cached.accessToken;
+    // Another tab of the website (or the Home Screen app beside Safari) shares this storage
+    // and may have refreshed already. Its refresh spent the token this tab holds, so asking
+    // again with it would be refused — and would sign the student out everywhere.
+    await this.adoptNewerStored();
     const current = this.cached;
     if (!current) return null;
     if (isSessionValid(current)) return current.accessToken;
@@ -153,6 +189,9 @@ export class SupabaseSession {
     });
     const refreshed = await this.refreshing;
     if (refreshed === 'refused') {
+      // Another tab may have refreshed while this one's request was out: its new session is
+      // in storage, and clearing storage now would sign that tab out too.
+      if (this.cached === current && (await this.adoptNewerStored())) return this.accessToken(config);
       // The refresh token is dead. The UI must hear about it, or it keeps showing the
       // student as signed in while every write is silently rejected.
       if (this.cached === current) {
@@ -161,13 +200,39 @@ export class SupabaseSession {
       }
       return null;
     }
-    await this.save(refreshed);
+    // The refresh was for `current`. If the student signed out, or someone else signed in,
+    // while it was out, its tokens belong to nobody now and must not be put back.
+    if (this.cached === current) await this.save(refreshed);
+    else if (this.cached !== refreshed) return this.accessToken(config);
     return refreshed.accessToken;
+  }
+
+  /**
+   * Takes the stored session in place of the one held here when it is the same student's,
+   * with a different refresh token — written by another tab since this one last looked.
+   * A different student's session is left alone: this tab's screen still shows the old one,
+   * so it signs out by the usual route rather than quietly becoming someone else.
+   */
+  private async adoptNewerStored(): Promise<boolean> {
+    const held = this.cached;
+    if (!held) return false;
+    let stored: AuthSession | null;
+    try {
+      const raw = await this.secrets.get(SupabaseSession.key);
+      stored = raw ? (JSON.parse(raw) as AuthSession) : null;
+    } catch {
+      return false;
+    }
+    // Checked again after the read: sign-out or sign-in here wins over what was on disk.
+    if (this.cached !== held) return false;
+    if (!stored || stored.userID !== held.userID || stored.refreshToken === held.refreshToken) return false;
+    this.cached = stored;
+    return true;
   }
 
   /** 'refused' only when Supabase answered that the refresh token is no good. */
   private async refresh(current: AuthSession, config: SupabaseConfig): Promise<AuthSession | 'refused'> {
-    const unreachable = () => userFacing("Couldn't reach the server. Check your internet connection and try again.");
+    const unreachable = () => userFacing(noAnswerMessage());
     let response: Response;
     try {
       response = await this.fetchFn(`${config.url}/auth/v1/token?grant_type=refresh_token`, {

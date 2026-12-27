@@ -1,24 +1,33 @@
-import { useMemo } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { displayTitle } from '../../core/deadline';
 import {
-  addDays, formatTime, formatWeekdayDayMonthTime,
-  isToday, isTomorrow, startOfDay, startOfWeek,
+  addDays, formatTime, formatWeekdayDayMonthTime, formatWeekdayDayMonth,
+  isSameDay, isToday, isTomorrow, startOfDay, startOfWeek,
 } from '../../core/time';
-import { PrefKey } from '../../data/storage';
-import { useModel, useNow, usePrefJSON } from '../../state/hooks';
+import { useJournal } from '../journal/useJournal';
+import { useModel, useNow } from '../../state/hooks';
 import { useWeekModel } from '../../state/root';
-import { Txt } from '../../ui/components';
+import { TimetableEvent, shortTitleOf } from '../../core/timetableEvent';
+import { DayPage } from './DayPage';
+import { BarButton, Sheet, Txt } from '../../ui/components';
 import { deadlineTint } from '../../ui/meaning';
 import { Radius, Space, useTheme } from '../../ui/theme';
-import { buildJournalEntries, JournalDeadlineEntry, StoredJournalItem } from '../journal/journalData';
+import { buildJournalEntries, JournalDeadlineEntry } from '../journal/journalData';
 
 /** Deadlines for the selected week, displayed inline as a content-sized list. */
-export function DeadlinesWidget() {
+export function DeadlinesWidget({ onSelect }: { onSelect: (event: TimetableEvent) => void }) {
   const theme = useTheme();
   const now = useNow();
   const week = useModel(useWeekModel());
-  const [storedItems] = usePrefJSON<StoredJournalItem[]>(PrefKey.journalEntries, []);
+  const [storedItems] = useJournal();
+  const [picked, setPicked] = useState<Date | null>(null);
+  const day = picked ?? now;
+  const weekFor = (date: Date) => week.weeks.find((w) => isSameDay(startOfWeek(w.firstDay), startOfWeek(date)));
+  const todayWeek = weekFor(now);
+  const today = todayWeek && week.eventsByWeekNumber.get(todayWeek.number)?.filter((event) => isToday(event.start, now));
+  const selectedWeek = weekFor(day);
+  const events = selectedWeek && week.eventsByWeekNumber.get(selectedWeek.number);
 
   const allEntries = useMemo(
     () => buildJournalEntries(week.deadlines, storedItems),
@@ -58,7 +67,28 @@ export function DeadlinesWidget() {
       contentContainerStyle={styles.railContent}
       showsVerticalScrollIndicator={false}
     >
-      {/* CARD 1: Deadlines (Today, Tomorrow, This Week) */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Open today's timetable"
+        onPress={() => { week.showCurrentWeek(now); setPicked(startOfDay(now)); }}
+        style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.separator, padding: Space.m, gap: Space.s }]}
+      >
+        <Txt type="headline">Today’s classes</Txt>
+        {today?.map((event) => (
+          <Txt key={event.id} type="footnote" numberOfLines={1}>{formatTime(event.start)} · {shortTitleOf(event)}</Txt>
+        ))}
+        {!today?.length ? <Txt type="footnote" color={theme.inkSecondary}>{today || !todayWeek ? 'No classes today' : 'View today'}</Txt> : null}
+      </Pressable>
+      {picked ? (
+        <Sheet visible title={isToday(day, now) ? 'Today' : formatWeekdayDayMonth(day)}
+          right={<BarButton title="Done" onPress={() => setPicked(null)} />} onClose={() => setPicked(null)}>
+          <DayPage day={day} now={now} events={events?.filter((event) => isSameDay(event.start, day)) ?? []}
+            ghosts={[]} editing={false} clashingIDs={week.clashingIDs} highlight={(event) => week.highlight(event)}
+            dueAt={(event) => week.dueAt(event)} isLoading={week.isLoading} onPick={setPicked}
+            onSelect={(event) => { setPicked(null); onSelect(event); }} onEdit={() => {}} />
+        </Sheet>
+      ) : null}
+      <Txt type="headline">Deadlines</Txt>
       <View style={styles.group}>
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.separator }]}>
           {/* Section 1: Today */}
@@ -151,7 +181,7 @@ function CompactDeadlineItem({
       <View style={styles.compactBody}>
         <View style={styles.compactTopRow}>
           <Txt type="footnote" style={[styles.semibold, styles.compactTitle]} numberOfLines={2}>
-            {displayTitle(entry.deadline)}
+            {entry.isManual ? entry.deadline.title : displayTitle(entry.deadline)}
           </Txt>
           <Txt type="caption2" color={theme.inkSecondary} style={styles.tabular}>
             {timeText}

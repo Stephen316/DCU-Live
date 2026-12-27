@@ -3,6 +3,25 @@
 Working from `CSV Conversion Pipeline` (Mermaid, 21 Sep 2026). That diagram gets the shape
 right; this fills in what it leaves open and sequences the build.
 
+> **Status, 5 Nov 2026: built, but not as planned below.** `csv_pipeline.mmd` draws what
+> exists. The differences from this plan:
+>
+> - **Mistral reads uploads, not Gemini.** Mistral OCR for PDFs and photos, then a Mistral
+>   model classifies and transcribes (§6 step 2 has the measurements). There is no
+>   PaddleOCR cross-check; a rotation that fails the checks is read a second time instead.
+> - **There is no `import_staging` table.** A proposal is held in the console's browser tab
+>   until Accept, which saves it through `save_roster` or `save_lab_rotation`.
+> - **The app asks for the student ID** at sign-up (`StudentID.tsx`), so a class list with
+>   IDs is matched on name and ID together.
+> - **The subgroup question is a card on the timetable.** When two students on a list share
+>   a name, the student sees the general timetable and a card asking which lab subgroup
+>   they're in (`SubgroupCard.tsx`); their answer goes to `resolve_allocation` as
+>   `p_subgroup`. The SwiftUI app asked during setup; the React Native port lost it until
+>   5 Nov 2026.
+> - **Conflicts reach the console**, on its Flags page (`supabase/phase41_allocation_flags.sql`).
+>
+> Sections 4 and 5, and steps 3 and 4 of §6, are the September plan, kept for the reasoning.
+
 **Decisions taken (21 Sep 2026):**
 
 1. **Option C** — pseudonymised roster on the device, opaque `allocation_key`, name→key map
@@ -302,6 +321,94 @@ with per-row accept/edit/reject** → commit to live tables plus an `admin_actio
 messy inputs, this gate matters more here than anywhere else in the console — it is the
 only thing standing between a misread cell and 200 students in the wrong room.
 
+### 4.3a More than one grouping, and adding to a list (phase 46)
+
+A class list can carry groupings beside the lab group — a project team, a studio. They are
+stored per student in `course_allocations.extra` (`jsonb`), e.g. `{"team": "17"}`; a new kind
+of grouping is a new key, never a new column. `grp` is nullable, so a list of teams alone is
+valid. Phones still read only `grp`; a row with a null one is not an allocation (`allocationFromRow`
+returns null), so that student is "not listed" and is left to choose their own group — as a late
+joiner who isn't on the lab list should be.
+
+On the way in, `parseRoster` keeps a column only if its heading says it is a grouping — `Team`,
+`Project Team ID` (both `team`), or "<kind> Team/Group" (`studio_group`). Anything else (Email,
+Notes) is left out and reported, because this table is downloaded to phones.
+
+Accepting a roster proposal is either:
+
+- **Replace** (default): the whole programme's list is swapped, as before.
+- **Add**: `save_roster(…, p_mode => 'add')` keeps everyone already saved and merges the file
+  into them — matched by student ID, then by name key; what the file gives replaces what was
+  saved, what it leaves empty is kept, `extra` merges key by key; unknown students are added;
+  nobody is removed. A name matching two saved students is refused: add student IDs.
+
+Names that nearly match (phase 47): a name written differently in the two files — a middle name
+added, a stray initial, one wrong letter, surname first — would match nobody and be added as a
+second, group-less copy of the student. So in Add mode `roster_merge_preview` lists, for each
+unmatched row, the saved students whose name key is the same letters reordered, within 1–2
+letters, or has the same start and end with something between. The panel asks "same person?" for
+each, and saving is refused until every one is answered; an answer only counts if it names a
+candidate the database itself offered. The check is rules in SQL, not a model, because the saved
+names are stored as keys and should not be sent to a third party to be compared.
+
+A file with no lab groups at all is set to **Add** when proposed, since replacing would wipe
+the lab groups already saved.
+
+### 4.3b Team schedules (phase 48)
+
+A third kind of upload besides a class list and a rotation: **one-off dated events for teams** — a
+presentation or assessment schedule, one row per team with a date, a time and perhaps a room. It is
+not a rotation (no weeks, no repeating pattern) and saving it as one would overwrite the lab rotation.
+
+- **Reading.** The classifier has a `schedule` kind. `transcribeSchedule` (lib/mistral/schedule.ts)
+  copies each row's team, date, time, end time and room *as written*; it is told to leave out what the
+  document doesn't say. Which columns exist, and in what order, is for the model to work out — the
+  schema fixes the output, not the document.
+- **Deciding is code** (lib/schedule/parse.ts): day-first or month-first dates (a part over 12
+  settles it; all-ambiguous reads day first), `2.15pm` → `14:15`, and a missing end time — taken as
+  the commonest gap between consecutive slots in the same room and day (15 minutes for the 2026
+  EEG1001 schedule), said so on the proposal. Every value the model returned must appear in the
+  document's own text, or the row is an error: an invented 2pm can't be told from a real one downstream.
+- **Teams.** A team's ID is the `team` on the class list (§4.3a). The proposal checks each ID is on the
+  list — an ID matching no student would be saved and shown to nobody — and says which listed teams
+  have no slot.
+- **Saving.** Each slot becomes an *added class* for one team: `timetable_changes.grp` =
+  `TEAM:A1.A`, nothing else about the table changes, and phones that don't know teams ignore it.
+  `save_team_schedule` removes the team slots already saved for the same module and title and saves
+  these in one step, so a corrected schedule uploaded again replaces the first.
+- **Phones.** A student's team comes from their class-list row (`course_allocations.extra`), is kept on
+  their profile, and a change for `TEAM:<their team>` reaches them — never matched as a lab group, so a
+  team called "C.2" is not lab subgroup C.2. A student not on the class list, or with no team, sees none.
+
+Run order: phase30 → phase46 → phase48 (phase48 refuses to run without the first two). A student
+added to the class list by a team file but with no lab group isn't adopted by the phone (§4.3a), so
+they get no team either until they are on the lab list.
+
+### 4.3c Class test sittings and other groupings (phase 60)
+
+A class test allocation gives each student their own room, date and time
+(`EEG1007_2027_CT_allocation.xlsx`: Firstname, Surname, Student ID, Email, Room, Date, Time). That
+is a grouping like a team, kept under its own key so it never replaces the project team:
+
+- **Class list.** `classListToCsv` writes a `Sitting Group` column — room, day, month and 24-hour
+  start joined by hyphens, `S143-18NOV-1300` — so students in the same sitting share one ID. It is
+  stored as `extra.sitting_group`. Save it with **Add**: the file has no lab groups.
+- **Slots.** Upload the sittings as a schedule (§4.3b), one row per sitting ID with its date, start,
+  end and room, under a heading that names the class ("EEG1007 Class Test"). The proposal works out
+  which grouping the IDs are on the class list as (`pickGrouping`) and checks them against it.
+- **Saving.** `timetable_changes.grp` is any grouping's key in capitals, a colon and the ID:
+  `SITTING_GROUP:S143-18NOV-1300`. `TEAM:` is the same rule with the key `team`.
+  `save_team_schedule` takes one grouping at a time and replaces only that grouping's slots under
+  the module and title.
+- **Phones.** The profile keeps every grouping on the student's row (`groupings`), and a change for
+  `<KEY>:<ID>` reaches the students whose row has that ID under that key. Deploy the web build
+  before saving a class list that adds a grouping: a phone that re-reads the list on older code
+  stores no groupings, and only reads them again when the list's version next changes.
+
+One sitting key per programme, so a second class test for another module replaces each student's
+`sitting_group`. Before that happens, name the column for the module ("EEG1007 Sitting Group") in
+the upload note.
+
 ### 4.4 Note on the allocation itself
 
 Engineering Year 1's allocation is **not alphabetical** — sorting by name gives 155 runs
@@ -421,7 +528,8 @@ Three caveats:
 
    **Student ID is open on the server, not in the app.** `profiles.student_id` and
    `set_student_id` exist and `resolve_allocation` uses the ID when present, but the app
-   does not ask for one yet — every roster so far is keyed by name. A caller with no ID
+   does not ask for one yet — every roster so far is keyed by name. *(Since built: the app
+   asks at sign-up.)* A caller with no ID
    matches a name-and-ID row on the name alone: the name is the verified key (§2.1).
 6. **Console upload** — *built*, following the diagram's ingestion path. Any file goes into
    the Ask tab:
@@ -453,9 +561,11 @@ Three caveats:
    reads the address. Tested by changing a test account's address after sign-up: it still
    matched on the stored name. Because a single name column leaves the model to decide
    which part is the surname, the match accepts the stored name in either order. Not built: PaddleOCR
-   cross-check (§4.1), per-row edit, and a screen for `allocation_flags`.
+   cross-check (§4.1) and per-row edit. *(The screen for `allocation_flags` was built on
+   5 Nov 2026: the console's Flags page.)*
 7. **App reader** — *built*: the profile screen offers the uploaded class lists the app can
-   build a timetable for, resolves on the server, asks the subgroup when names collide, and
+   build a timetable for, resolves on the server, asks the subgroup when names collide *(lost
+   in the React Native port, and back since 5 Nov 2026 as a card on the timetable)*, and
    re-resolves when an upload bumps the version. `EngGroupDirectory` — the on-phone matcher
    and its class-list import — is deleted. Profiles made before this keep working and never
    refresh. *(Approved and built 23 Sep 2026.)*

@@ -1,35 +1,56 @@
-# DCU-Timetables
+# DCU Live
 
-Your DCU timetable, groups, labs and deadlines, on your phone and your Mac. Free, for anyone
-with a DCU email.
+Hi, I'm Stephen, and I have built a completely pre-customised timetable app for DCU courses.
+See your specific modules, unique class rotations and module assignments all in one place.
+All you need to do is sign in, and your timetable is ready to go.
+
+Included are course/module community features, such as flagging classes as cancelled, uploading assignments and deadlines, and flagging classes as moved.
 
 ## Get the app
 
 ### On your phone (iPhone or Android)
 
-**[Open DCU Timetable →](https://stephen316.github.io/DCU-Timetables/app/)** then add it to
-your Home Screen, so it opens like any other app. There's no app store listing to search for.
+**[Open DCU Live](https://app.dculive.ie)**  → then add it to
+your Home Screen, so it opens like any other app. There's no app store listing to search for (yet!).
 
 - **iPhone, in Safari:** tap Share (the square with an arrow; in newer Safari it's under the
   ••• button), then **Add to Home Screen**, then **Add**.
+  
 - **Android, in Chrome:** tap ⋮ at the top right, then **Add to Home screen** or
   **Install app**.
 
 Reading this on a computer? Point your phone's camera at this code to open it there:
 
-<img src="site/app-qr.svg" width="140" alt="QR code that opens DCU Timetable on a phone">
+<img src="site/app-qr.svg" width="140" alt="QR code that opens DCU Live on a phone">
 
-### On your Mac
+### On your desktop
+**[Use the website](https://app.dculive.ie),**
+or visit our **[landing page](https://dculive.ie) for more information.**
 
-**[Download DCU Timetable for Mac](https://github.com/Stephen316/DCU-Timetables/releases/latest/download/DCU-Timetable-mac.zip)**
+### Mac install
+
+**[Download DCU Live for Mac](https://github.com/Stephen316/DCU-Timetables/releases/latest/download/DCU-Timetable-mac.zip)**
 (macOS 14 or later), then:
 
-1. Open the download and drag **DCU Timetable** into Applications.
+1. Open the download and drag **DCU Live** into Applications.
 2. Open it. The first time, macOS says it can't check the app: click **Done**.
 3. Go to **System Settings → Privacy & Security** and click **Open Anyway**. You only do this
    once.
 
-To send it to someone, share [stephen316.github.io/DCU-Timetables](https://stephen316.github.io/DCU-Timetables/):
+### Windows install
+
+There's nothing to download. You install it from the browser and get the same app in a
+window of its own, with a Start menu entry and a taskbar icon.
+
+1. Open **[DCU Live](https://app.dculive.ie/)** in
+   **Microsoft Edge** or **Google Chrome**.
+2. Click the **Install** icon at the right end of the address bar (a screen with a down
+   arrow). If you don't see it, use the menu instead:
+   - **Edge:** ⋯ → **Apps** → **Install DCU Live**
+   - **Chrome:** ⋮ → **Cast, save and share** → **Install page as app**
+3. Click **Install**. It opens in its own window. To keep it on the taskbar, right-click its
+   icon there and choose **Pin to taskbar**.
+To send it to someone, share [dculive.ie](https://dculive.ie/):
 it has both, and shows each person the one for their device first.
 
 ## About the project
@@ -46,7 +67,18 @@ The Mac app, a native window around the web build, is in [`mac/`](mac).
 - **Your own timetable**: Year-1 Engineering students are matched to their lab group on the
   server; anyone else searches for their programme and turns off the groups they're not in.
 - **Day and week views**, clash detection, and a "next class" highlight.
-- **Cancellation reports and verdicts**, shared **deadlines** with confirmations.
+- **Cancellation reports and verdicts**.
+- **Shared deadlines**, in their own tab, soonest first and filterable by module:
+  - Anyone on a module can add an assignment, lab report, quiz, exam, presentation or
+    anything else, with its due time and how much of the grade it's worth. Classmates
+    confirm it's right, and trusted students and admins verify it.
+  - **Only visible to me** keeps a deadline private.
+  - A shared **Details** box for what the brief leaves out, editable by anyone on the
+    module, with earlier versions kept for moderators.
+  - Your own name for a deadline, seen only by you, and a tick when it's done.
+  - Shown on the class they belong to and marked on the day and week views.
+  - **Report** a wrong or offensive deadline, and hide posts from someone.
+  - Notifications when a deadline is added, the day before it's due and 3 hours before.
 - **Offline** — the last copy of each week opens with no signal.
 - **Home-screen widgets** for today's classes and upcoming deadlines.
 
@@ -152,7 +184,7 @@ edit them by hand.
 
 ```bash
 scripts/ci.sh          # both
-scripts/ci.sh web      # console production build (type-checks every file)
+scripts/ci.sh web      # console: lint, then a production build (type-checks every file)
 scripts/ci.sh mobile   # app: type-check, lint, 278 unit tests, and a full bundle
 ```
 

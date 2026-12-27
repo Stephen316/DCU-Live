@@ -85,7 +85,7 @@ export function toDeadline(item: StoredJournalItem): Deadline | null {
     submitterID: 'journal-local',
     submittedAt: new Date(item.createdAt || Date.now()),
     isMine: true,
-    myLabel: item.customType?.trim() || null,
+    isPrivate: true,
     gradeWeight: typeof item.gradeWeight === 'number' ? item.gradeWeight : 0,
   });
 }

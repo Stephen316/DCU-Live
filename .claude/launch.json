@@ -37,13 +37,24 @@
       "cwd": "mobile"
     },
     {
-      "name": "site",
-      "runtimeExecutable": "python3",
+      "name": "mobile-preview-windows",
+      "runtimeExecutable": "powershell",
       "runtimeArgs": [
-        "-m",
-        "http.server",
+        "-NoProfile",
+        "-Command",
+        "$env:EXPO_PUBLIC_PREVIEW='1'; npx.cmd expo start --web --port 8082"
+      ],
+      "port": 8082,
+      "cwd": "mobile"
+    },
+    {
+      "name": "site",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "--yes",
+        "serve@14.2.4",
+        "--listen",
         "4100",
-        "--directory",
         "site"
       ],
       "port": 4100

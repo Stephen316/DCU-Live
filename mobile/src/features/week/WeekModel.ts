@@ -2,14 +2,17 @@ import { CancellationRules, CancellationStatus } from '../../core/cancellation';
 import { ClassAlerts } from '../../core/classAlerts';
 import { ClassHighlight, Deadline, DeadlineRules } from '../../core/deadline';
 import { PagerIndex } from '../../core/misc';
-import { TimetableAudience, TimetableChange, TimetableChanges } from '../../core/profile';
+import { SharedClasses, TimetableAudience, TimetableChange, TimetableChanges } from '../../core/profile';
 import { ModuleSplit, ModuleSplits, surnameInitial } from '../../core/splits';
 import { campusName, parsedLocations } from '../../core/roomLocation';
 import { ClashDetector, DefaultDay } from '../../core/schedule';
 import { addDays, startOfDay } from '../../core/time';
 import { ModuleTitle, ModuleTitles, TeachingWeek, TimetableCategory, TimetableEvent, WeekCalendar } from '../../core/timetableEvent';
 import { ModuleAbbreviation, ModuleAbbreviations } from '../../core/abbreviations';
-import { EditRepeat, TimetableEdit, TimetableEdits } from '../../core/timetableEdits';
+import { CustomClass, CustomClasses } from '../../core/customClasses';
+import { EditRepeat, ModuleCode, TimetableEdit, TimetableEdits } from '../../core/timetableEdits';
+import { PushTargetsRules } from '../../core/webPush';
+import { TimetableChangeRefresh } from '../../data/courseData';
 import { errorMessage } from '../../data/rest';
 import { userEmail } from '../../data/session';
 import { Services } from '../../data/services';
@@ -74,6 +77,10 @@ export class WeekModel extends Observable {
   /** What the source keeps back as another group's (`TimetableSource.otherEvents`), by week. */
   private rawOthersByWeekNumber = new Map<number, TimetableEvent[]>();
   private edits: TimetableEdit[];
+  /** Modules outside the course the student took a class of through Add class, whose classes are fetched as ghosts. */
+  private extraModules: string[];
+  /** Classes the student set at a time of their own, drawn into every week they fall in. */
+  private customClasses: CustomClass[];
   private changes: TimetableChange[];
   private splits: ModuleSplit[];
   private titles: ModuleTitle[];
@@ -110,8 +117,12 @@ export class WeekModel extends Observable {
     const user = services.user.current;
     this.initial = user ? surnameInitial(userEmail(user)?.familyName) : null;
     this.edits = TimetableEditStore.edits(services.prefs);
+    this.extraModules = TimetableEditStore.extraModules(services.prefs);
+    this.customClasses = TimetableEditStore.customClasses(services.prefs);
     this.unsubscribe.push(
       services.prefs.subscribe(PrefKey.timetableEdits, () => this.reloadEdits()),
+      services.prefs.subscribe(PrefKey.extraModules, () => void this.reloadExtraModules()),
+      services.prefs.subscribe(PrefKey.customClasses, () => this.reloadCustomClasses()),
       services.prefs.subscribe(PrefKey.classAlerts, () => this.scheduleAlerts()),
     );
   }
@@ -171,20 +182,34 @@ export class WeekModel extends Observable {
    */
   async refreshDeadlines(): Promise<void> {
     const request = ++this.deadlineRequest;
-    const modules = new Set([...this.moduleKeys(), ...this.events.map(DeadlineRules.moduleKey)]);
-    if (modules.size === 0) {
+    const modules = this.deadlineModules();
+    if (modules.length === 0) {
       this.deadlines = [];
       this.changed();
       return;
     }
     try {
-      const deadlines = await this.services.deadlines.deadlinesForModules([...modules]);
+      const deadlines = await this.services.deadlines.deadlinesForModules(modules);
       if (request !== this.deadlineRequest) return;
       this.deadlines = deadlines;
       this.changed();
     } catch {
       // Keep what was there.
     }
+  }
+
+  /** Reports and deadlines together: neither needs the other, so neither waits for it. */
+  refreshOverlays(): Promise<unknown> {
+    return Promise.all([this.refreshCancellations(), this.refreshDeadlines()]);
+  }
+
+  private deadlineModules(): string[] {
+    return [...new Set([...this.moduleKeys(), ...this.events.map(DeadlineRules.moduleKey)])].sort();
+  }
+
+  /** What `refreshOverlays` asks about: when a fresh copy of the week changes neither, it needn't ask again. */
+  private overlayQuestion(): string {
+    return JSON.stringify([this.events.map((e) => CancellationRules.eventKey(e)).sort(), this.deadlineModules()]);
   }
 
   /**
@@ -194,6 +219,17 @@ export class WeekModel extends Observable {
   /** What to call a deadline's module: its name, or its code when no class names it. */
   moduleName(key: string): string {
     return this.moduleNames.get(key) ?? key;
+  }
+
+  /**
+   * The student's own modules for Add class, by name: only real module codes, so a class
+   * whose code DCU's timetable couldn't read isn't offered as one.
+   */
+  moduleChoices(): { code: string; name: string }[] {
+    return this.moduleKeys()
+      .filter((key) => ModuleCode.isValid(key))
+      .map((code) => ({ code, name: this.moduleName(code) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   moduleKeys(): string[] {
@@ -227,6 +263,20 @@ export class WeekModel extends Observable {
     return grouped(this.eventsByWeekNumber.get(this.weeks[resolved].number) ?? []);
   }
 
+  /**
+   * Nothing to show yet: no week has arrived, from the device or the server, and nothing has
+   * failed. The timetable shows its loading screen until then.
+   */
+  get waitingForFirstWeek(): boolean {
+    return this.rawByWeekNumber.size === 0 && !this.errorText;
+  }
+
+  /** Whether a week's classes have arrived: until they have, an empty week is still loading, not free. */
+  isLoadedWeekIndex(index: number): boolean {
+    const resolved = PagerIndex.resolve(index, this.weeks.length);
+    return resolved !== null && this.rawByWeekNumber.has(this.weeks[resolved].number);
+  }
+
   /** Any week's ghosts grouped by day, for Edit timetable. */
   ghostsByDayForWeekIndex(index: number): DayEvents[] {
     const resolved = PagerIndex.resolve(index, this.weeks.length);
@@ -236,7 +286,93 @@ export class WeekModel extends Observable {
 
   /** Adds a class to the student's timetable, or drops one from it, once or every week. */
   edit(kind: TimetableEdit['kind'], repeat: EditRepeat, event: TimetableEvent): void {
+    // A class of their own, removed for good, is deleted rather than hidden: nothing would
+    // ever bring it back. One day off an every-week one is an ordinary once-off.
+    const custom = CustomClasses.idOf(event);
+    const saved = custom ? this.customClasses.find((c) => c.id === custom) : null;
+    if (kind === 'remove' && saved && (repeat === 'weekly' || saved.repeat === 'once')) {
+      TimetableEditStore.removeCustomClass(this.services.prefs, saved.id);
+      return;
+    }
     TimetableEditStore.add(this.services.prefs, TimetableEdits.make(kind, repeat, event));
+  }
+
+  /** Puts a class of the student's own on their timetable, at the time they chose. */
+  addCustomClass(added: CustomClass): void {
+    TimetableEditStore.addCustomClass(this.services.prefs, added);
+  }
+
+  // MARK: - Shared classes
+
+  /** The course a class from Add class can be shared with, or null when there's none to share with. */
+  get shareCourse(): string | null {
+    return this.audience && this.services.timetableChanges ? this.audience.courseKey : null;
+  }
+
+  /**
+   * Puts a class on the timetable of everyone on the student's course (supabase/phase61): on
+   * its day, or on that weekday in every teaching week from then on. Throws with the reason
+   * when it can't, so the student can be told and the class kept for them alone instead.
+   */
+  async shareClass(added: Omit<CustomClass, 'id' | 'repeat'>, repeat: EditRepeat): Promise<void> {
+    const store = this.services.timetableChanges;
+    const course = this.shareCourse;
+    if (!store || !course) throw new Error("There's no course to share it with.");
+    const id = await store.share({
+      courseKey: course, module: added.code, title: added.title ?? added.code, kind: added.kind,
+      dates: repeat === 'once' ? [added.date] : SharedClasses.weeklyDates(added.date, this.weeks.map((w) => w.firstDay)),
+      start: added.start, end: added.end, room: added.room,
+    });
+    this.services.prefs.setJSON(PrefKey.sharedClasses, [...this.mySharedIds(), id]);
+    await this.refreshChanges();
+  }
+
+  /** Whether the student shared this class themselves, and so may take it down for everyone. */
+  sharedByMe(event: TimetableEvent): boolean {
+    const id = SharedClasses.changeIdOf(event);
+    return id !== null && this.mySharedIds().includes(id);
+  }
+
+  /** Takes down a class the student shared, for everyone on the course. */
+  async withdrawShared(event: TimetableEvent): Promise<void> {
+    const store = this.services.timetableChanges;
+    const id = SharedClasses.changeIdOf(event);
+    if (!store || !id) return;
+    await store.withdrawShared(id);
+    this.services.prefs.setJSON(PrefKey.sharedClasses, this.mySharedIds().filter((x) => x !== id));
+    await this.refreshChanges();
+  }
+
+  private mySharedIds(): string[] {
+    const saved = this.services.prefs.getJSON<unknown>(PrefKey.sharedClasses, []);
+    return Array.isArray(saved) ? saved.filter((x): x is string => typeof x === 'string') : [];
+  }
+
+  /** Fetches the course's changes now, so a class just shared or taken down shows at once. */
+  private async refreshChanges(): Promise<void> {
+    const store = this.services.timetableChanges;
+    if (!store || !this.audience) return;
+    if (await TimetableChangeRefresh.run(this.audience.courseKey, store, this.services.changeCache)) {
+      this.reloadChanges();
+      void this.refreshCancellations();
+    }
+  }
+
+  /**
+   * What could stand in for one of the student's classes — a cancelled one, say: the same
+   * module's other sessions that week.
+   */
+  replacementsFor(event: TimetableEvent): TimetableEvent[] {
+    for (const [number, list] of this.eventsByWeekNumber) {
+      if (list.some((e) => e.id === event.id)) return TimetableEdits.replacementsFor(event, this.ghostsByWeekNumber.get(number) ?? []);
+    }
+    return [];
+  }
+
+  /** Drops `cancelled` and takes on `replacement` instead, that day only or every week. */
+  replace(cancelled: TimetableEvent, replacement: TimetableEvent, repeat: EditRepeat): void {
+    const prefs = this.services.prefs;
+    TimetableEditStore.set(prefs, TimetableEdits.replacing(TimetableEditStore.edits(prefs), cancelled, replacement, repeat));
   }
 
   /** Every event loaded this session, for opening a class's page by id. */
@@ -248,14 +384,25 @@ export class WeekModel extends Observable {
     return null;
   }
 
+  /**
+   * Opens on the current week. The calendar saved last time is used at once, and checked
+   * with the server behind it, so a launch shows the saved week without waiting on DCU's
+   * server at all; only the very first launch has to wait for the calendar.
+   */
   async start(): Promise<void> {
     if (this.weeks.length === 0) {
+      const saved = await this.services.timetableCache.calendar();
+      if (saved && this.weeks.length === 0) {
+        this.useCalendar(saved);
+        this.started = true;
+        void this.checkCalendar(saved);
+        await this.loadCurrentWeek();
+        return;
+      }
       try {
         const calendar = await this.source.weekCalendar();
-        this.weeks = calendar.weeks;
-        const current = calendar.current();
-        const index = current ? calendar.weeks.findIndex((w) => w.number === current.number) : -1;
-        if (index >= 0) this.weekIndex = index;
+        this.useCalendar(calendar);
+        void this.services.timetableCache.storeCalendar(calendar);
         this.errorText = null;
       } catch (error) {
         this.errorText = errorMessage(error, "Couldn't load the calendar.");
@@ -263,6 +410,33 @@ export class WeekModel extends Observable {
       }
     }
     this.started = true;
+    await this.loadCurrentWeek();
+  }
+
+  private useCalendar(calendar: WeekCalendar): void {
+    this.weeks = calendar.weeks;
+    const current = calendar.current();
+    const index = current ? calendar.weeks.findIndex((w) => w.number === current.number) : -1;
+    if (index >= 0) this.weekIndex = index;
+  }
+
+  /**
+   * The server's calendar, after the saved one has been shown. Kept for next time; only a
+   * calendar that really differs — a new year's — moves the timetable, back to the current week.
+   */
+  private async checkCalendar(saved: WeekCalendar): Promise<void> {
+    let calendar: WeekCalendar;
+    try {
+      calendar = await this.source.weekCalendar();
+    } catch {
+      return; // The saved one is still right as far as anyone knows.
+    }
+    void this.services.timetableCache.storeCalendar(calendar);
+    const signature = (c: WeekCalendar) => JSON.stringify(c.weeks.map((w) => [w.number, w.label, w.firstDay.getTime()]));
+    if (this.disposed || signature(calendar) === signature(saved)) return;
+    this.weekStart = null;
+    this.useCalendar(calendar);
+    this.changed();
     await this.loadCurrentWeek();
   }
 
@@ -340,6 +514,25 @@ export class WeekModel extends Observable {
     this.publishWidgetSnapshot();
   }
 
+  /** A module was taken on through Add class: fetch its classes for the weeks loaded. */
+  async reloadExtraModules(): Promise<void> {
+    this.extraModules = TimetableEditStore.extraModules(this.services.prefs);
+    const weeks = this.weeks.filter((w) => this.rawByWeekNumber.has(w.number));
+    if (weeks.length === 0) return;
+    const others = await this.othersFor(weeks);
+    if (!others) return;
+    for (const week of weeks) this.rawOthersByWeekNumber.set(week.number, inWeek(week, others));
+    this.applyFilter();
+    this.publishWidgetSnapshot();
+  }
+
+  /** Re-read the classes set at a time of the student's own. */
+  reloadCustomClasses(): void {
+    this.customClasses = TimetableEditStore.customClasses(this.services.prefs);
+    this.applyFilter();
+    this.publishWidgetSnapshot();
+  }
+
   /** Re-read the student's own edits: they added or dropped a class. */
   reloadEdits(): void {
     this.edits = TimetableEditStore.edits(this.services.prefs);
@@ -383,23 +576,27 @@ export class WeekModel extends Observable {
       this.loadingCount += 1;
       this.isLoading = true;
       this.changed();
-      await this.load(week, true);
+      const hadSaved = await this.showSaved(week);
+      // The saved copy is enough to ask for its reports and deadlines, so they arrive with
+      // it rather than after DCU's server has answered.
+      const early = hadSaved ? this.refreshOverlays() : null;
+      const asked = this.overlayQuestion();
+      await this.fetchLive(week, true);
       this.loadingCount -= 1;
       this.isLoading = this.loadingCount > 0;
       this.changed();
+      await early;
+      if (!early || this.overlayQuestion() !== asked) await this.refreshOverlays();
+    } else {
+      await this.refreshOverlays();
     }
-    await this.refreshCancellations();
-    await this.refreshDeadlines();
     this.publishWidgetSnapshot();
 
-    let loadedNeighbour = false;
-    for (const neighbour of this.neighbours(this.weekIndex)) {
-      if (this.rawByWeekNumber.has(neighbour.number)) continue;
-      await this.load(neighbour, false);
-      loadedNeighbour = true;
-    }
+    // Both at once: each is one request now the module ids and calendar are known.
+    const neighbours = this.neighbours(this.weekIndex).filter((w) => !this.rawByWeekNumber.has(w.number));
+    await Promise.all(neighbours.map((w) => this.load(w, false)));
     // Next week's Monday is what a Friday-evening widget shows, and it arrives here.
-    if (loadedNeighbour) this.publishWidgetSnapshot();
+    if (neighbours.length > 0) this.publishWidgetSnapshot();
   }
 
   /**
@@ -408,6 +605,9 @@ export class WeekModel extends Observable {
    * This model is the only writer — it alone has the week, the tallies and the deadlines.
    */
   private publishWidgetSnapshot(): void {
+    // A load still in flight when this model was replaced (another programme, a sign-out)
+    // would otherwise land last and put the old timetable back on the home screen.
+    if (this.disposed) return;
     const today = startOfDay(new Date());
     const horizon = addDays(today, WeekModel.widgetDays);
     const upcoming: TimetableEvent[] = [];
@@ -426,10 +626,13 @@ export class WeekModel extends Observable {
   /**
    * Hands the phone an alert for every class still to come in the loaded weeks — the same
    * moments the widget is refreshed, so the two can't disagree about what's on. `force`
-   * schedules even an unchanged plan: after permission is granted, say.
+   * schedules even an unchanged plan: after permission is granted, say. In the web build,
+   * tells the server the same weeks instead, for the notifications it pushes.
    */
   scheduleAlerts(force = false): void {
-    if (!this.started || this.disposed || !this.services.alerts) return;
+    if (!this.started || this.disposed) return;
+    this.services.webPush?.setTargets(PushTargetsRules.from([...this.eventsByWeekNumber.values()].flat(), this.moduleNames, new Date()));
+    if (!this.services.alerts) return;
     const settings = ClassAlerts.settings(this.services.prefs.getJSON<unknown>(PrefKey.classAlerts, null));
     const events = [...this.eventsByWeekNumber.values()].flat();
     const plan = ClassAlerts.plan(
@@ -439,6 +642,18 @@ export class WeekModel extends Observable {
     if (!force && signature === this.alertPlan) return;
     this.alertPlan = signature;
     void this.services.alerts.replaceAll(plan);
+  }
+
+  /** Null means Export still needs weeks from the server. An empty year is ready. */
+  cachedRemainingEvents(now: Date = new Date()): TimetableEvent[] | null {
+    const today = startOfDay(now);
+    const ahead = this.weeks.filter((w) => addDays(w.firstDay, 7) > today);
+    if (ahead.some((w) => !this.rawByWeekNumber.has(w.number))) return null;
+    return this.eventsFrom(ahead, today);
+  }
+
+  private eventsFrom(weeks: TeachingWeek[], today: Date): TimetableEvent[] {
+    return weeks.flatMap((w) => this.eventsByWeekNumber.get(w.number) ?? []).filter((e) => e.start >= today);
   }
 
   /**
@@ -453,17 +668,15 @@ export class WeekModel extends Observable {
     if (missing.length > 0) {
       const [fetched, others] = await Promise.all([
         this.source.events(this.programme, missing),
-        this.source.otherEvents?.(this.programme, missing).catch(() => null) ?? Promise.resolve(null),
+        this.othersFor(missing),
       ]);
-      const inWeek = (week: TeachingWeek, list: TimetableEvent[]) =>
-        list.filter((e) => e.start >= week.firstDay && e.start < addDays(week.firstDay, 7));
       for (const week of missing) {
         this.rawByWeekNumber.set(week.number, inWeek(week, fetched));
         if (others) this.rawOthersByWeekNumber.set(week.number, inWeek(week, others));
       }
       this.applyFilter();
     }
-    return ahead.flatMap((w) => this.eventsByWeekNumber.get(w.number) ?? []).filter((e) => e.start >= today);
+    return this.eventsFrom(ahead, today);
   }
 
   private neighbours(index: number): TeachingWeek[] {
@@ -474,14 +687,44 @@ export class WeekModel extends Observable {
   }
 
   private async load(week: TeachingWeek, isCurrent: boolean): Promise<void> {
-    // Only ever something to add, so a failure just means no ghosts.
-    const others = await this.source.otherEvents?.(this.programme, [week]).catch(() => null);
+    await this.showSaved(week);
+    await this.fetchLive(week, isCurrent);
+  }
+
+  /** The copy of the week kept on the device, shown while the server is asked. Whether there was one. */
+  private async showSaved(week: TeachingWeek): Promise<boolean> {
+    const others = await this.othersFor([week]);
     if (others) this.rawOthersByWeekNumber.set(week.number, others);
     const cached = await this.services.timetableCache.snapshot(this.programme.identity, week.number);
-    if (cached) {
-      this.rawByWeekNumber.set(week.number, cached.events);
-      this.applyFilter();
-    }
+    // A fresher copy may have landed while the device was read.
+    if (!cached || this.rawByWeekNumber.has(week.number)) return this.rawByWeekNumber.has(week.number);
+    // Week numbers start again each year, so the copy saved under this one may be last
+    // year's: shown offline, it would pass a year-old week off as this one.
+    const start = startOfDay(week.firstDay);
+    const end = addDays(start, 7);
+    const events = cached.events.filter((e) => e.start >= start && e.start < end);
+    if (cached.events.length > 0 && events.length === 0) return false;
+    this.rawByWeekNumber.set(week.number, events);
+    this.applyFilter();
+    return true;
+  }
+
+  /**
+   * What the student could add in these weeks: the course's other groups' classes, and the
+   * classes of any module they took one of through Add class. Only ever something to add,
+   * so a failure just means fewer ghosts; null when neither could be had.
+   */
+  private async othersFor(weeks: TeachingWeek[]): Promise<TimetableEvent[] | null> {
+    const [course, extra] = await Promise.all([
+      this.source.otherEvents?.(this.programme, weeks).catch(() => null) ?? Promise.resolve(null),
+      this.extraModules.length > 0 && this.source.moduleEvents
+        ? this.source.moduleEvents(this.extraModules, weeks).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+    return course === null && extra === null ? null : [...(course ?? []), ...(extra ?? [])];
+  }
+
+  private async fetchLive(week: TeachingWeek, isCurrent: boolean): Promise<void> {
     try {
       const fetched = await this.source.events(this.programme, [week]);
       this.rawByWeekNumber.set(week.number, fetched);
@@ -509,8 +752,13 @@ export class WeekModel extends Observable {
       // What the course runs that the rules above took off this student's week, and what
       // the source kept back as another group's.
       const kept = new Set(mine.map((e) => e.id));
-      const others = [...all.filter((e) => !kept.has(e.id)), ...named(this.rawOthersByWeekNumber.get(number) ?? [])];
-      const edited = TimetableEdits.apply(mine, others, this.edits);
+      // A class fetched for Add class may be one the course has anyway: once is enough.
+      const seen = new Set(all.map((e) => e.id));
+      const extra = (this.rawOthersByWeekNumber.get(number) ?? []).filter((e) => !seen.has(e.id));
+      const others = [...all.filter((e) => !kept.has(e.id)), ...named(extra)];
+      // Their own classes join their week before the edits, so one day can be taken off one.
+      const own = weekStart ? CustomClasses.eventsIn(this.customClasses, weekStart) : [];
+      const edited = TimetableEdits.apply(own.length > 0 ? [...mine, ...own].sort((a, b) => a.start.getTime() - b.start.getTime()) : mine, others, this.edits);
       filtered.set(number, edited.events);
       ghosts.set(number, edited.ghosts);
     }
@@ -524,6 +772,10 @@ export class WeekModel extends Observable {
     this.clashingIDs = ClashDetector.clashingEventIDs(current);
     this.changed();
   }
+}
+
+function inWeek(week: TeachingWeek, list: TimetableEvent[]): TimetableEvent[] {
+  return list.filter((e) => e.start >= week.firstDay && e.start < addDays(week.firstDay, 7));
 }
 
 function grouped(list: TimetableEvent[]): DayEvents[] {

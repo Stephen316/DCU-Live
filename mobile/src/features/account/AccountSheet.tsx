@@ -10,15 +10,27 @@ import { AppLinks } from '../../ui/links';
 import { TutorialText } from '../../core/tutorial';
 import { useTutorial } from '../tutorial/Tutorial';
 import {
-  ActionRow, ActionSheet, BarButton, Icon, LabeledRow, ListScroll, Row, Section, Sheet, Txt,
+  ActionRow, ActionSheet, Avatar, BarButton, Icon, LabeledRow, ListScroll, Row, Sheet, Txt,
 } from '../../ui/components';
-import { appearanceLabel, AppearanceSetting, Space, useTheme } from '../../ui/theme';
+import { useTabBarClearance } from '../../ui/floatingBar';
+import { appearanceLabel, AppearanceSetting, elevation, Radius, Space, useTheme, withAlpha } from '../../ui/theme';
+
+import { SettingsIntro, SettingsSection as Section } from './SettingsLayout';
 
 const SETTINGS: AppearanceSetting[] = ['system', 'light', 'dark'];
 
 /** Who you're signed in as, the identifier you share to be made trusted, and the way out. */
-export function AccountSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+export function AccountSheet({ visible, onClose, inline = false, top, section }: {
+  visible: boolean;
+  onClose: () => void;
+  /** Drawn as the Account tab's page rather than a sheet over another one. */
+  inline?: boolean;
+  /** Rows shown first on the inline page: notifications, calendar export. */
+  top?: React.ReactNode;
+  section?: 'settings' | 'account';
+}) {
   const tutorial = useTutorial();
+  const clearance = useTabBarClearance();
   const theme = useTheme();
   const services = useServices();
   const { profiles, deadlines, role, user: signedIn, events } = services;
@@ -93,27 +105,42 @@ export function AccountSheet({ visible, onClose }: { visible: boolean; onClose: 
     setDeleting(false);
   };
 
-  return (
-    <Sheet visible={visible} title="Account" onClose={onClose} right={<BarButton title="Done" onPress={onClose} />}>
-      <ListScroll>
-        <Section header="Signed in as">
-          <LabeledRow label="Name" value={email?.displayName ?? '--'} />
-          <LabeledRow label="Email" value={user?.address ?? '--'} />
-          {profile && profile.role !== 'student' ? <LabeledRow label="Role" value={Roles.label(profile.role)} /> : null}
-        </Section>
+  const content = (
+    <>
+      <ListScroll contentStyle={inline ? { paddingBottom: clearance } : undefined}>
+        <SettingsIntro title={section === 'settings' ? 'Settings' : 'Your account'} description={section === 'settings' ? 'Appearance, privacy and help.' : 'Your profile and account details.'} />
+        {section !== 'settings' ? <>
+        {/* Who's signed in, as a profile card: initials on violet, the name, the email. */}
+        <View style={[styles.profile, { backgroundColor: theme.surface }, elevation(theme)]}>
+          <Avatar text={initialsOf(email?.displayName ?? user?.address ?? '?')} color={theme.accent} size={52} />
+          <View style={styles.profileText}>
+            <Txt type="headline" numberOfLines={1} style={styles.bold}>{email?.displayName ?? '--'}</Txt>
+            <Txt type="footnote" color={theme.inkSecondary} numberOfLines={1}>{user?.address ?? '--'}</Txt>
+            {profile && profile.role !== 'student' ? (
+              <View style={[styles.role, { backgroundColor: withAlpha(theme.accent, 0.12) }]}>
+                <Txt type="caption" color={theme.accent} style={styles.bold}>{Roles.label(profile.role)}</Txt>
+              </View>
+            ) : null}
+          </View>
+        </View>
+        </> : null}
+        {top}
+        {section !== 'account' ? <>
 
         {/* Rows with a checkmark rather than a segmented control: rows wrap at large text sizes. */}
-        <Section header="Appearance" footer="Match phone follows the Light or Dark setting on your phone.">
+        <Section header="Appearance" footer="Match device follows the Light or Dark setting on your device.">
           {SETTINGS.map((setting) => (
-            <Row key={setting} onPress={() => choose(setting)} accessibilityLabel={appearanceLabel(setting)}>
+            <Row key={setting} onPress={() => choose(setting)} accessibilityLabel={`${setting === 'system' ? 'Match device' : appearanceLabel(setting)}${appearance === setting ? ', selected' : ''}`}>
               <View style={styles.line}>
-                <Txt>{appearanceLabel(setting)}</Txt>
+                <Txt>{setting === 'system' ? 'Match device' : appearanceLabel(setting)}</Txt>
                 {appearance === setting ? <Icon name="check" color={theme.accent} /> : null}
               </View>
             </Row>
           ))}
         </Section>
 
+        </> : null}
+        {section !== 'settings' ? <>
         <Section
           header="Your ID"
           footer="Share this only with someone making you a trusted reporter. It identifies your account — it isn't a password, and it doesn't let anyone sign in as you."
@@ -137,20 +164,24 @@ export function AccountSheet({ visible, onClose }: { visible: boolean; onClose: 
           )}
         </Section>
 
+        </> : null}
+        {section !== 'account' ? <>
         {/* The way back from "Hide posts from this person" — all at once, because the app only learns how many. */}
         {hiddenCount !== null && hiddenCount > 0 ? (
           <Section header="Hidden people" footer="Deadlines from people you've hidden don't reach you.">
             <LabeledRow label="Hidden" value={hiddenCount === 1 ? '1 person' : `${hiddenCount} people`} />
-            <ActionRow title="Show everyone again" busy={unhiding} onPress={() => void unhideAll()} />
+            <ActionRow title="Show everyone again" icon="show" busy={unhiding} onPress={() => void unhideAll()} />
           </Section>
         ) : null}
 
         <Section header="About" footer="An independent student project. Not affiliated with or endorsed by Dublin City University.">
-          <ActionRow title="Privacy policy" onPress={() => void Linking.openURL(AppLinks.privacy)} />
-          <ActionRow title="Terms of use" onPress={() => void Linking.openURL(AppLinks.terms)} />
-          <ActionRow title="Help and contact" onPress={() => void Linking.openURL(AppLinks.support)} />
+          <ActionRow title="Privacy policy" icon="shield" tint={theme.modules[3]} chevron onPress={() => void Linking.openURL(AppLinks.privacy)} />
+          <ActionRow title="Terms of use" icon="document" tint={theme.modules[4]} chevron onPress={() => void Linking.openURL(AppLinks.terms)} />
+          <ActionRow title="Help and contact" icon="help" tint={theme.modules[1]} chevron onPress={() => void Linking.openURL(AppLinks.support)} />
           {tutorial ? (
             <ActionRow
+              icon="replay"
+              tint={theme.modules[6]}
               title={TutorialText.replay}
               onPress={() => {
                 onClose();
@@ -160,8 +191,19 @@ export function AccountSheet({ visible, onClose }: { visible: boolean; onClose: 
           ) : null}
         </Section>
 
-        <Section footer="Removes your account and everything on this device.">
-          <ActionRow title="Delete account" destructive busy={deleting} onPress={() => setConfirmingDelete(true)} />
+        </> : null}
+        {section !== 'settings' ? <>
+        <Section header="Account access">
+          <ActionRow
+            title="Sign out"
+            icon="signOut"
+            tint={theme.inkSecondary}
+            onPress={() => {
+              onClose();
+              events.emit('signOutRequested');
+            }}
+          />
+          <ActionRow title="Delete account" icon="delete" destructive busy={deleting} onPress={() => setConfirmingDelete(true)} />
         </Section>
         {deleteError ? (
           <Section>
@@ -170,6 +212,7 @@ export function AccountSheet({ visible, onClose }: { visible: boolean; onClose: 
             </Pressable>
           </Section>
         ) : null}
+        </> : null}
       </ListScroll>
 
       <ActionSheet
@@ -179,11 +222,26 @@ export function AccountSheet({ visible, onClose }: { visible: boolean; onClose: 
         message="This can't be undone. Deadlines and reports you shared stay, but nothing will link them to you."
         actions={[{ label: 'Delete', destructive: true, onPress: () => void remove() }]}
       />
-    </Sheet>
+    </>
+  );
+  return inline ? (
+    <View style={{ flex: 1 }}>{content}</View>
+  ) : (
+    <Sheet visible={visible} title="Account" onClose={onClose} right={<BarButton title="Done" onPress={onClose} />}>{content}</Sheet>
   );
 }
 
+/** "Aoife Murphy" → "AM"; an address falls back to its first two letters. */
+function initialsOf(name: string): string {
+  const words = name.split(/[\s.@_-]+/).filter(Boolean);
+  return ((words[0]?.[0] ?? '') + (words[1]?.[0] ?? words[0]?.[1] ?? '')).toUpperCase();
+}
+
 const styles = StyleSheet.create({
+  profile: { flexDirection: 'row', alignItems: 'center', gap: Space.l, marginHorizontal: Space.l, marginTop: Space.l, padding: Space.l, borderRadius: Radius.card },
+  profileText: { flex: 1, gap: 2, alignItems: 'flex-start' },
+  role: { borderRadius: 999, paddingHorizontal: Space.s, paddingVertical: 2, marginTop: Space.xxs },
+  bold: { fontWeight: '700' },
   line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Space.s },
   mono: { fontVariant: ['tabular-nums'], letterSpacing: 1 },
 });

@@ -1,19 +1,22 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, StyleSheet, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Image, Platform, StyleSheet, Text, View } from 'react-native';
 import { CANCELLATION_NET_THRESHOLD, CANCELLATION_THRESHOLD, ReportStance, VERDICT_STATES, VerdictState } from '../../core/cancellation';
 import {
   CONFIRM_THRESHOLD, Deadline, deadlineKindLabel, DeadlineRules, displayTitle, gradeWeightLabel, isSatInClass,
 } from '../../core/deadline';
 import { Lecturer, lecturerDisplayName, lecturerInitials } from '../../core/misc';
+import { SharedClasses } from '../../core/profile';
 import { locationDisplay } from '../../core/roomLocation';
 import { formatComplete, formatTime, formatWeekdayDayMonth } from '../../core/time';
-import { eventTypeLabel, groupLabelOf, TimetableEvent, titleOf } from '../../core/timetableEvent';
+import { eventTypeLabel, groupLabelOf, shortTitleOf, TimetableEvent, titleOf } from '../../core/timetableEvent';
 import { useModel, useServices } from '../../state/hooks';
 import {
-  ActionRow, ConfirmSheet, DeadlineMark, IconName, Label, LabeledRow, ListScroll, Row, Section, Txt,
+  ActionRow, ConfirmSheet, DeadlineMark, Icon, IconName, Label, LabeledRow, ListScroll, Row, Section, Txt,
 } from '../../ui/components';
-import { Space, useTheme, withAlpha } from '../../ui/theme';
-import { DeadlineForm, DeadlineRow } from '../deadlines/DeadlineRows';
+import { CardInset, elevation, moduleTint, Radius, Space, useTheme, withAlpha } from '../../ui/theme';
+import { DeadlineCard } from '../deadlines/DeadlineCard';
+import { DeadlineForm, DeadlineSheet } from '../deadlines/DeadlineRows';
 import { LectureModel } from './LectureModel';
 import { useTutorial, useTutorialRect, useTutorialTarget } from '../tutorial/Tutorial';
 import { useHeaderHeight } from 'expo-router/react-navigation';
@@ -29,9 +32,28 @@ export function LectureScreen({ event, isClashing, known }: { event: TimetableEv
   const theme = useTheme();
   const model = useModel(useMemo(() => new LectureModel(services, event, known), [services, event, known]));
   const [showingForm, setShowingForm] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  // Read from the model each render, so a deadline deleted from its sheet closes the sheet.
+  const open = openId ? model.deadlines.find((d) => d.id === openId) ?? null : null;
+  const tint = moduleTint(theme, event.activity.moduleCode ?? titleOf(event));
+  const room = locationDisplay(event);
   /** Non-null while the "are you sure?" card is up, holding the side being reported. */
   const [pendingReport, setPendingReport] = useState<ReportStance | null>(null);
   const status = model.status;
+  const heading = useRef<Text>(null);
+
+  useFocusEffect(useCallback(() => {
+    if (Platform.OS !== 'web') return;
+    const frame = requestAnimationFrame(() => heading.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, []));
+
+  // Shared by a classmate (supabase/phase61): the same votes say whether it's on at all.
+  const shared = SharedClasses.isShared(event);
+  const summary = shared && !status.verdict
+    ? status.reportCount < 1 ? "Nobody has said this class isn't on"
+      : status.reportCount === 1 ? "1 person says this isn't on" : `${status.reportCount} people say this isn't on`
+    : status.summary;
 
   useEffect(() => {
     void model.load();
@@ -80,12 +102,23 @@ export function LectureScreen({ event, isClashing, known }: { event: TimetableEv
           </Section>
         ) : null}
 
-        <Section>
-          <Row>
-            <Txt type="pageTitle">{titleOf(event)}</Txt>
-            <Txt type="subheadline" color={theme.inkSecondary}>{groupLabelOf(event)}</Txt>
-          </Row>
-        </Section>
+        {/* The class as the timetable draws it: a solid block of its module's colour. */}
+        <View style={[styles.hero, { backgroundColor: tint }, elevation(theme)]}>
+          <Txt ref={heading} {...(Platform.OS === "web" ? { tabIndex: -1 } : {})} accessibilityRole="header" type="pageTitle" color="#FFFFFF" style={styles.heroTitle}>{titleOf(event)}</Txt>
+          <Txt type="subheadline" color="rgba(255, 255, 255, 0.85)">{groupLabelOf(event)}</Txt>
+          <View style={styles.heroLine}>
+            <Icon name="calendar" size={15} color="#FFFFFF" />
+            <Txt type="subheadline" color="#FFFFFF" style={styles.bold}>
+              {formatWeekdayDayMonth(event.start)} · {formatTime(event.start)}–{formatTime(event.end)}
+            </Txt>
+          </View>
+          {room !== '—' ? (
+            <View style={styles.heroLine}>
+              <Icon name={event.type === 'onCampus' ? 'place' : 'video'} size={15} color="#FFFFFF" />
+              <Txt type="subheadline" color="#FFFFFF" style={styles.fill}>{room}</Txt>
+            </View>
+          ) : null}
+        </View>
 
         {/* Just under the heading: what's due at this exact class, and nothing else. */}
         {model.dueHere.length > 0 ? (
@@ -106,9 +139,7 @@ export function LectureScreen({ event, isClashing, known }: { event: TimetableEv
         ) : null}
 
         <Section header="Class">
-          <LabeledRow label="Time" value={`${formatTime(event.start)}–${formatTime(event.end)}`} />
-          <LabeledRow label="Date" value={formatWeekdayDayMonth(event.start)} />
-          <LabeledRow label="Where" value={locationDisplay(event)} />
+          {/* The time, date and room are on the card above; these are the rest. */}
           <LabeledRow label="Delivery" value={eventTypeLabel(event.type)} />
           {event.activity.moduleCode ? <LabeledRow label="Module" value={event.activity.moduleCode} /> : null}
           <LabeledRow label="Activity" value={event.activity.raw} />
@@ -129,7 +160,9 @@ export function LectureScreen({ event, isClashing, known }: { event: TimetableEv
           footer={
             model.canDecide
               ? 'Your decision replaces the count for everyone straight away. Say it\'s on to clear a wrong report.'
-              : `Reports are anonymous. A class is flagged with an orange ! once ${CANCELLATION_THRESHOLD} people report it and they stay ${CANCELLATION_NET_THRESHOLD} ahead of anyone saying it went ahead.`
+              : shared
+                ? `A classmate added this for everyone on your course. If it isn't on, say so: once ${CANCELLATION_THRESHOLD} people have and they stay ${CANCELLATION_NET_THRESHOLD} ahead of anyone saying it's on, it's greyed out for everyone. Reports are anonymous, and so is who added it.`
+                : `Reports are anonymous. A class is flagged with an orange ! once ${CANCELLATION_THRESHOLD} people report it and they stay ${CANCELLATION_NET_THRESHOLD} ahead of anyone saying it went ahead.`
           }
         >
           {/*
@@ -140,7 +173,7 @@ export function LectureScreen({ event, isClashing, known }: { event: TimetableEv
             <Row>
               <Label
                 icon={verdictIcon(status.verdict.state)}
-                text={status.summary}
+                text={summary}
                 type="headline"
                 color={status.verdict.state === 'running' ? theme.ink : theme.tint.off}
               />
@@ -149,9 +182,9 @@ export function LectureScreen({ event, isClashing, known }: { event: TimetableEv
               {status.crowdSummary ? <Txt type="caption" color={theme.inkSecondary}>{status.crowdSummary}</Txt> : null}
             </Row>
           ) : status.isFlagged ? (
-            <Row><Label icon="alert" text={status.summary} color={theme.tint.off} /></Row>
+            <Row><Label icon="alert" text={summary} color={theme.tint.off} /></Row>
           ) : (
-            <Row><Txt color={theme.inkSecondary}>{status.summary}</Txt></Row>
+            <Row><Txt color={theme.inkSecondary}>{summary}</Txt></Row>
           )}
 
           {model.canDecide
@@ -183,11 +216,11 @@ export function LectureScreen({ event, isClashing, known }: { event: TimetableEv
                 )
               : [
                   <View key="c" ref={reportButton} collapsable={false}>
-                    <ActionRow title="Report: lecture cancelled" icon="reportOutline" disabled={model.isBusy} onPress={() => setPendingReport('cancelled')} />
+                    <ActionRow title={shared ? "Report: it's not on" : 'Report: lecture cancelled'} icon="reportOutline" disabled={model.isBusy} onPress={() => setPendingReport('cancelled')} />
                   </View>,
                   // Only when there's a cancellation to contradict: silence already means "it ran".
                   status.reportCount > 0
-                    ? <ActionRow key="o" title="Report: lecture is on" icon="runningOutline" disabled={model.isBusy} onPress={() => setPendingReport('on')} />
+                    ? <ActionRow key="o" title={shared ? "Report: it's on" : 'Report: lecture is on'} icon="runningOutline" disabled={model.isBusy} onPress={() => setPendingReport('on')} />
                     : null,
                 ]}
 
@@ -195,35 +228,36 @@ export function LectureScreen({ event, isClashing, known }: { event: TimetableEv
           {model.errorText ? <Row><Label icon="warning" text={model.errorText} type="caption" color={theme.tint.off} /></Row> : null}
         </Section>
 
-        <Section
-          header={`All ${model.moduleKey} dates`}
-          footer={`Shared with everyone taking this module. Confirm the ones you know are right — a deadline is flagged as confirmed once ${CONFIRM_THRESHOLD} people have vouched for it and more say it's right than wrong. You can only edit or remove your own, but you can give any of them a name only you see.`}
-        >
+        {/* The module's deadlines as the Deadlines tab draws them: a card each, ticked off with its circle. */}
+        <View style={styles.deadlines}>
+          <Txt type="footnote" color={theme.inkSecondary} style={styles.groupHeader} accessibilityRole="header">
+            All {model.moduleKey} dates
+          </Txt>
           {model.isLoading && model.deadlines.length === 0 ? (
-            <Row><ActivityIndicator color={theme.inkSecondary} /></Row>
+            <View style={[styles.note, { backgroundColor: theme.surface }, elevation(theme)]}><ActivityIndicator color={theme.inkSecondary} /></View>
           ) : model.deadlines.length === 0 ? (
-            <Row><Txt color={theme.inkSecondary}>No deadlines shared for {model.moduleKey} yet</Txt></Row>
+            <View style={[styles.note, { backgroundColor: theme.surface }, elevation(theme)]}>
+              <Txt color={theme.inkSecondary}>No deadlines shared for {model.moduleKey} yet</Txt>
+            </View>
           ) : (
             model.deadlines.map((d) => (
-              <DeadlineRow
+              <DeadlineCard
                 key={d.id}
                 deadline={d}
-                standing={model.standing(d)}
-                isMine={model.isMine(d)}
-                variant="module"
-                actions={{
-                  onConfirm: () => void model.toggleConfirmation(d),
-                  onDispute: () => void model.toggleDispute(d),
-                  onEdit: (fields) => void model.editDeadline(d, fields),
-                  onRename: (label) => void model.renameDeadline(d, label),
-                  onDelete: () => void model.removeDeadline(d),
-                  onReport: (reason) => void model.reportDeadline(d, reason),
-                  onHideAuthor: () => void model.hideAuthor(d),
-                }}
+                moduleName={shortTitleOf(event)}
+                completed={model.isCompleted(d)}
+                disputed={model.standing(d).disputeCount > 0}
+                leaves={false}
+                onToggle={() => model.toggleCompleted(d)}
+                onOpen={() => setOpenId(d.id)}
               />
             ))
           )}
-          <ActionRow title="Add a deadline" icon="add" onPress={() => setShowingForm(true)} />
+        </View>
+        <Section
+          footer={`Shared with everyone taking this module. Confirm the ones you know are right — a deadline is flagged as confirmed once ${CONFIRM_THRESHOLD} people have vouched for it and more say it's right than wrong. You can only edit or remove your own, but anyone can add to the details, and you can give any of them a name only you see.`}
+        >
+          <ActionRow title="Add a deadline" icon="add" chevron onPress={() => setShowingForm(true)} />
         </Section>
       </ListScroll>
 
@@ -232,18 +266,44 @@ export function LectureScreen({ event, isClashing, known }: { event: TimetableEv
         // Due at this class unless the student says otherwise.
         defaultDue={DeadlineRules.defaultDue(event)}
         onClose={() => setShowingForm(false)}
-        onSubmit={(fields) => void model.addDeadline(fields)}
+        onSubmit={(fields, details) => void model.addDeadline(fields, details)}
+      />
+      <DeadlineSheet
+        deadline={open}
+        moduleName={shortTitleOf(event)}
+        standing={open ? model.standing(open) : null}
+        isMine={open ? model.isMine(open) : false}
+        moderation={model.moderation}
+        completed={open ? model.isCompleted(open) : false}
+        detailsProblem={open ? model.details.problem(open) : null}
+        detailsReported={open ? model.details.reported.has(open.id) : false}
+        onClose={() => setOpenId(null)}
+        actions={{
+          onConfirm: () => open && void model.toggleConfirmation(open),
+          onDispute: () => open && void model.toggleDispute(open),
+          onEdit: (fields, details) => open && void model.editDeadline(open, fields, details),
+          onRename: (label) => open && void model.renameDeadline(open, label),
+          onDelete: () => open && void model.removeDeadline(open),
+          onReport: (reason) => open && void model.reportDeadline(open, reason),
+          onHideAuthor: () => open && void model.hideAuthor(open),
+          onSaveDetails: (text) => open && void model.details.save(open, text),
+          onReportDetails: () => open && void model.details.report(open),
+          onVerify: () => open && void model.toggleVerified(open),
+          onToggleCompleted: () => open && model.toggleCompleted(open),
+        }}
       />
       <ConfirmSheet
         visible={pendingReport !== null}
         onClose={() => setPendingReport(null)}
-        title={pendingReport === 'on' ? 'Report that this lecture went ahead?' : 'Report this lecture as cancelled?'}
+        title={pendingReport === 'on'
+          ? shared ? 'Report that this class is on?' : 'Report that this lecture went ahead?'
+          : shared ? "Report that this class isn't on?" : 'Report this lecture as cancelled?'}
         message={
           model.practice
             ? "This is the tutorial's practice run: it stays on this phone, and nobody else sees it."
             : 'Everyone taking this module sees the count. You can undo it afterwards.'
         }
-        confirmTitle={pendingReport === 'on' ? 'Report it was on' : 'Report cancelled'}
+        confirmTitle={pendingReport === 'on' ? 'Report it was on' : shared ? "Report it's not on" : 'Report cancelled'}
         icon={pendingReport === 'on' ? 'running' : 'report'}
         // The same orange the banner and the timetable outline use.
         tint={pendingReport === 'on' ? theme.accent : theme.tint.off}
@@ -281,6 +341,12 @@ const styles = StyleSheet.create({
   bannerLines: { marginLeft: 26, gap: Space.xxs },
   lecturer: { flexDirection: 'row', alignItems: 'center', gap: Space.m },
   avatar: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  hero: { marginHorizontal: Space.l, marginTop: Space.l, borderRadius: Radius.card + 2, padding: Space.l, gap: Space.xs },
+  heroTitle: { fontWeight: '700' },
+  heroLine: { flexDirection: 'row', alignItems: 'center', gap: Space.s, marginTop: Space.xxs },
+  deadlines: { marginHorizontal: Space.l, marginTop: Space.xl },
+  groupHeader: { fontWeight: '600', marginHorizontal: CardInset.x, marginBottom: Space.xs + 2 },
+  note: { borderRadius: Radius.card, padding: Space.l, marginBottom: Space.s, alignItems: 'flex-start' },
   bold: { fontWeight: '600' },
   fill: { flex: 1 },
 });

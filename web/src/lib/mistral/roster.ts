@@ -24,12 +24,12 @@ type Chat = {
   usage?: { prompt_tokens?: number; completion_tokens?: number };
 };
 
-export type DocumentKind = "class_list" | "rotation" | "other";
+export type DocumentKind = "class_list" | "rotation" | "schedule" | "other";
 
 const KIND_SCHEMA = {
   type: "OBJECT",
   properties: {
-    kind: { type: "STRING", enum: ["class_list", "rotation", "other"] },
+    kind: { type: "STRING", enum: ["class_list", "rotation", "schedule", "other"] },
     reason: { type: "STRING" },
   },
   required: ["kind", "reason"],
@@ -52,9 +52,14 @@ export async function classifyDocument(opts: { key: string; text: string; model?
           "You sort documents a university timetable administrator uploads. Answer with the " +
           "document's kind:\n" +
           "- class_list: a list of students — by name or by student number — with the lab " +
-          "group each is in. May also give subgroup, day and rooms.\n" +
+          "group each is in. May also give subgroup, day and rooms, or each student's own " +
+          "room, date and time for a test or exam.\n" +
           "- rotation: a schedule of which groups attend which lab in which week, usually a " +
-          "grid of weeks or dates against modules or activities. It lists groups, not students.\n" +
+          "grid of weeks or dates against modules or activities. It repeats over many weeks. " +
+          "It lists groups, not students.\n" +
+          "- schedule: one-off dated events for teams or groups — presentation, assessment or " +
+          "exam slots — usually one row per team with a date and a time, and perhaps a room. " +
+          "No grid of weeks, and not a repeating pattern.\n" +
           "- other: anything else.",
       },
       { role: "user", content: withNote(note, text.slice(0, SAMPLE)) },
@@ -65,7 +70,7 @@ export async function classifyDocument(opts: { key: string; text: string; model?
     },
   }));
   const out = JSON.parse(textOf(chat.choices?.[0]?.message?.content) || "{}");
-  const kind: DocumentKind = ["class_list", "rotation", "other"].includes(out.kind) ? out.kind : "other";
+  const kind: DocumentKind = ["class_list", "rotation", "schedule", "other"].includes(out.kind) ? out.kind : "other";
   return {
     kind,
     reason: String(out.reason ?? ""),
@@ -76,7 +81,7 @@ export async function classifyDocument(opts: { key: string; text: string; model?
 const TO_CSV_SYSTEM = `
 You transcribe a class list into CSV. Output ONLY the CSV — no commentary, no code fence.
 
-The first line is exactly this header:
+The first line is exactly this header (then any extra grouping columns, see rule 8):
 ${ROSTER_HEADER}
 
 Then one line per student, in the order they appear. Rules:
@@ -94,7 +99,22 @@ Then one line per student, in the order they appear. Rules:
 5. Day, Workshop and Drawing are the day and rooms given for that student, if any.
 6. Quote any value containing a comma.
 7. A heading between groups ("Group B") or a repeated header is not a student; leave it out.
-8. If the administrator's note says to leave rows out or read a column a certain way, do so.
+8. Some lists group students in more than one way — a lab group and a project team, say.
+   Put each further grouping in its own column AFTER Drawing, headed "Team" for a project
+   team (whatever the document calls its ID) or "<Kind> Group" / "<Kind> Team" for another
+   kind, e.g. "Studio Group". Never write a value into Group that is really a team, and never
+   write the same grouping twice. Add no other columns: no emails, no notes.
+9. Some lists give each student their own room, date and time — a class test or exam
+   sitting. That is a grouping too: add a column headed "Sitting Group" and write the three
+   together as one ID — the room as written with no spaces, then the day as two digits and
+   the month as three capital letters, then the 24-hour start time as four digits, joined by
+   hyphens. Room "S143", date "18/11/2026", time "13-00" is "S143-18NOV-1300". Students with
+   the same room, date and time get exactly the same ID. Never put a sitting in Group or Team.
+10. ALWAYS write the full header line, in full, in this order. If the administrator's note
+   says to use only some columns, leave the others EMPTY on every row; never delete a column
+   or rename one. A document with only teams and no lab groups leaves Group empty and
+   fills Team.
+11. If the administrator's note says to leave rows out or read a column a certain way, do so.
 `.trim();
 
 /// Long enough for ~600 students; a list that hits it is refused rather than half-saved.

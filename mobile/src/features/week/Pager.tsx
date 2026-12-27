@@ -1,5 +1,6 @@
 import { createContext, ReactNode, RefObject, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, LayoutChangeEvent, PanResponder, Platform, StyleSheet, View } from 'react-native';
+import { Animated, Easing, PanResponder, Platform, StyleSheet, View } from 'react-native';
+import { useTimetableWidth } from './useTimetableWidth';
 import { PagerDragState, PagerIndex } from '../../core/misc';
 
 /**
@@ -56,13 +57,12 @@ export function Pager({
   /** A drag starting and ending, for the tutorial to get its card out of the way. */
   onDragChange?: (dragging: boolean) => void;
 }) {
-  const [width, setWidth] = useState(0);
+  const { ref: clip, width, onLayout } = useTimetableWidth();
   const [drag] = useState(() => new Animated.Value(0));
   const [dragState] = useState(() => new PagerDragState());
   /** The latest props, for the gesture handlers, which outlive a render. */
   const live = useRef({ index, count, width, onIndexChange, swipe, locked, onDragChange });
   const committing = useRef(false);
-  const clip = useRef<View>(null);
 
   useLayoutEffect(() => {
     live.current = { index, count, width, onIndexChange, swipe, locked, onDragChange };
@@ -149,15 +149,15 @@ export function Pager({
   };
 
   return (
-    <View ref={clip} style={styles.clip} onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)} {...responder.panHandlers}>
+    <View ref={clip} style={styles.clip} onLayout={onLayout} {...responder.panHandlers}>
       {width > 0 ? (
         <PagerDragContext.Provider value={dragState}>
           <Animated.View
             style={[styles.strip, { width: width * 3, transform: [{ translateX: Animated.add(drag, -width) }] }]}
           >
-            <View style={{ width }} key={`p${index - 1}`} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>{page(index - 1)}</View>
+            <View style={{ width }} key={`p${index - 1}`} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden {...(Platform.OS === "web" ? { inert: true, 'aria-hidden': true } : {})}>{page(index - 1)}</View>
             <View style={{ width }} key={`p${index}`}>{page(index)}</View>
-            <View style={{ width }} key={`p${index + 1}`} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>{page(index + 1)}</View>
+            <View style={{ width }} key={`p${index + 1}`} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden {...(Platform.OS === "web" ? { inert: true, 'aria-hidden': true } : {})}>{page(index + 1)}</View>
           </Animated.View>
         </PagerDragContext.Provider>
       ) : null}
@@ -197,7 +197,7 @@ function useDesktopTurns(clip: RefObject<View | null>, turn: PagerControl['turn'
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      if (!target || !element.contains(target) || target.closest('input, textarea, select, [contenteditable], [role=tablist], [role=radiogroup]')) return;
       if (!onTop()) return;
       e.preventDefault();
       turn(e.key === 'ArrowRight' ? 1 : -1);
@@ -206,9 +206,12 @@ function useDesktopTurns(clip: RefObject<View | null>, turn: PagerControl['turn'
     let travelled = 0;
     let turned = false;
     let settle: ReturnType<typeof setTimeout> | undefined;
+    // Passive: only watching for a sideways swipe, never holding up the browser's scrolling, so
+    // the lists inside the pager scroll on the browser's own thread and can't stall. A sideways
+    // swipe needs nothing cancelled: the page's `overscroll-behavior: none` (ui/rubberBand)
+    // already keeps it from going back a page in the browser's history.
     const onWheel = (e: WheelEvent) => {
       if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
-      e.preventDefault();
       clearTimeout(settle);
       settle = setTimeout(() => {
         travelled = 0;
@@ -222,7 +225,7 @@ function useDesktopTurns(clip: RefObject<View | null>, turn: PagerControl['turn'
     };
 
     window.addEventListener('keydown', onKey);
-    element.addEventListener('wheel', onWheel, { passive: false });
+    element.addEventListener('wheel', onWheel, { passive: true });
     return () => {
       clearTimeout(settle);
       window.removeEventListener('keydown', onKey);

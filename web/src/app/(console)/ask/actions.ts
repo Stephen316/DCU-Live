@@ -6,14 +6,16 @@ import { mistralKey, MISTRAL_MODEL } from "@/lib/mistral/client";
 import { classify } from "@/lib/mistral/api";
 import { readDocument, transcribeRotation, type ReadDocument } from "@/lib/mistral/rotation";
 import { classifyDocument, classListToCsv } from "@/lib/mistral/roster";
+import { transcribeSchedule } from "@/lib/mistral/schedule";
+import { checkTeams, groupingId, pickGrouping, readSchedule, type ScheduleEvent } from "@/lib/schedule/parse";
 import { correctTable } from "@/lib/mistral/correct";
-import { applyToRoster, applyToRotation, rosterTable, rotationTable, ROSTER_COLUMNS, ROTATION_COLUMNS } from "@/lib/corrections/apply";
+import { applyToRoster, applyToRotation, rosterColumns, rosterTable, rotationTable, ROTATION_COLUMNS } from "@/lib/corrections/apply";
 import type { RotationSession } from "@/lib/extraction/rotation";
 import { normalise } from "@/lib/extraction/normalise";
 import { interpretMessage, PROGRAMME_MODEL, type ChangeArgs, type HeadingArgs } from "@/lib/mistral/split";
 import { checkHeading, checkHeadingProvenance, type Heading } from "@/lib/proposals/heading";
 import { classes, dublin, weeks } from "@/lib/dcu/timetable";
-import { checkAudienceProvenance, checkChangeProvenance, describeChange, fromRow, programmesNamed, type TimetableChange } from "@/lib/changes/change";
+import { checkAudienceProvenance, checkChange, checkChangeProvenance, describeChange, fromRow, groupingGroup, programmesNamed, toRow, weekday, type TimetableChange } from "@/lib/changes/change";
 import { saveChanges } from "../timetable/actions";
 import { review } from "@/lib/changes/review";
 import { checkRule, checkProvenance, type SplitRule } from "@/lib/proposals/rules";
@@ -22,9 +24,10 @@ import { phoneCohortProblem, resolveCourse, scopeCheck } from "@/lib/proposals/c
 import type { Proposal } from "@/lib/proposals/types";
 import type { Finding } from "@/lib/extraction/rotation";
 import { validateRotation } from "@/lib/extraction/rotation";
-import { nameKey, parseRoster, type RosterRow } from "@/lib/roster/parse";
+import { extraLabel, nameKey, parseRoster, type RosterRow } from "@/lib/roster/parse";
 import { validateRoster } from "@/lib/roster/validate";
 import { MAX_UPLOAD_BYTES } from "@/lib/upload";
+import type { Untyped } from "@/lib/untyped";
 
 export type Turn = { role: "user" | "model"; text: string };
 
@@ -203,7 +206,7 @@ async function changeContext(scope: Scope): Promise<string> {
       .eq("course_key", scope.programme).maybeSingle(),
     db.from("timetable_changes").select("*").eq("course_key", scope.programme).eq("module", scope.module),
   ]);
-  const sessions = ((rot?.lab_rotation_sessions ?? []) as Record<string, any>[])
+  const sessions = ((rot?.lab_rotation_sessions ?? []) as Untyped[])
     .filter((s) => s.module === scope.module)
     .sort((a, b) => `${a.date}${a.start_time}`.localeCompare(`${b.date}${b.start_time}`));
   if (sessions.length) {
@@ -359,7 +362,7 @@ async function readUpload(file: File, scope: Scope, started: number, note: strin
     let noteModel = "";
     if (note) {
       const out = await correctTable({
-        key, what: "class list", columns: ROSTER_COLUMNS.map(([c]) => c), rows: rosterTable(rows), message: note,
+        key, what: "class list", columns: rosterColumns(rows), rows: rosterTable(rows), message: note,
       });
       add(out.usage);
       const applied = applyToRoster(rows, out.ops);
@@ -441,11 +444,120 @@ async function readUpload(file: File, scope: Scope, started: number, note: strin
     };
   }
 
+  if (kind === "schedule") {
+    // One-off slots for teams — a presentation schedule. The model transcribes the cells as
+    // written; code reads the dates and times and checks every value against the text.
+    const run = await transcribeSchedule({ key, text: read.text, model: MISTRAL_MODEL, note });
+    add(run.usage);
+    if (!run.rows.length) {
+      return { ok: false, error: "It looks like a schedule of slots for teams, but no rows could be read from it.", meta: meta() };
+    }
+    const { events, findings: readNotes } = readSchedule(run.rows, read.text);
+    const documentModule = run.module?.toUpperCase().match(/^[A-Z]{2,6}[0-9]{3,5}$/)?.[0] ?? "";
+    // The selection wins, as for a split; what the document says is compared against it.
+    const moduleKey = scope.module || documentModule;
+    const title = (run.event ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+    const notes: Finding[] = [...readNotes];
+    if (!scope.module && documentModule) notes.push({ level: "info", message: `Module ${documentModule} taken from the document's heading.` });
+    if (scope.module && documentModule && scope.module !== documentModule) {
+      notes.push({ level: "warn", message: `The document's heading names ${documentModule}, but ${scope.module} is selected. It will be saved for ${scope.module}.` });
+    }
+    const db = await supabaseServer();
+    // Teams, or another grouping on the class list — a class test's sittings. Whichever the
+    // slots' IDs are on the list as.
+    const known = await groupingsOf(db, scope.programme);
+    const grouping = known ? pickGrouping(events, known) : "team";
+    const noun = extraLabel(grouping).toLowerCase();
+    const part: SchedulePart = { scope, module: moduleKey, title, events, grouping };
+    const checks = await scheduleProblems(db, part, known);
+    const byDay = new Map<string, number>();
+    for (const e of events) if (e.date) byDay.set(e.date, (byDay.get(e.date) ?? 0) + 1);
+    const summary: Finding = {
+      level: "info",
+      message: `${events.length} slots: ${[...byDay].sort().map(([d, n]) => `${weekday(d)} ${d} ${n}`).join(", ")}.`,
+    };
+    return {
+      ok: true,
+      reply: `Read ${events.length} ${noun} slots from the ${source}. Accepting shows each ${noun}'s slot on its students' timetables, ` +
+        `and replaces any ${noun} slots already saved for ${moduleKey || "the module"}${title ? ` called “${title}”` : ""}.`,
+      meta: meta(),
+      proposal: {
+        kind: "schedule", scope, courseKey: scope.programme, module: moduleKey, title, grouping,
+        fileName: file.name, readBy: `read by ${run.model}`, events,
+        findings: [...notes, summary, ...checks], log: [],
+      },
+    };
+  }
+
   return {
     ok: true,
-    reply: `This doesn't look like a class list or a lab rotation${reason ? ` (${reason})` : ""}, so nothing was proposed.`,
+    reply: `This doesn't look like a class list, a lab rotation or a schedule of slots for teams${reason ? ` (${reason})` : ""}, so nothing was proposed.`,
     meta: meta(),
   };
+}
+
+/// What saving a schedule needs: the slots, the module and title they are saved under, and
+/// the class-list grouping they are for — "team", or another such as "sitting_group".
+type SchedulePart = { scope: Scope; module: string; title: string; events: ScheduleEvent[]; grouping: string };
+
+/// The IDs of every grouping on a course's class list, by key: "team" -> {"A1.A", …},
+/// "sitting_group" -> {"S143-18NOV-1300", …}. Null when the list can't be read.
+async function groupingsOf(db: Db, course: string): Promise<Map<string, Set<string>> | null> {
+  if (!course) return null;
+  const { data, error } = await db.from("course_allocations").select("extra").eq("course_key", course);
+  if (error) return null;
+  const out = new Map<string, Set<string>>();
+  for (const r of (data ?? []) as Untyped[]) {
+    if (typeof r.extra !== "object" || r.extra === null) continue;
+    for (const [k, v] of Object.entries(r.extra as Record<string, unknown>)) {
+      if (typeof v !== "string" || !v.trim()) continue;
+      out.set(k, (out.get(k) ?? new Set()).add(groupingId(v)));
+    }
+  }
+  return out;
+}
+
+/// Each slot as the added class it becomes, for one member of the grouping. A slot with
+/// something missing still becomes one, so the ordinary checks say what it is.
+function scheduleChanges(p: SchedulePart): TimetableChange[] {
+  return p.events.map((e) => ({
+    courseKey: p.scope.programme, group: groupingGroup(p.grouping, e.team), kind: "add" as const, module: p.module,
+    activityCode: null, title: p.title || null, dates: e.date ? [e.date] : [], start: e.start ?? "",
+    end: e.end, room: e.room, staff: null, note: null,
+  }));
+}
+
+/// Everything that would stop a schedule being saved, in words: used when it is proposed and
+/// again when it is accepted, so what is saved is what was checked. `known` is the class
+/// list's groupings when the caller has already read them.
+async function scheduleProblems(db: Db, p: SchedulePart, known?: Map<string, Set<string>> | null): Promise<Finding[]> {
+  const noun = extraLabel(p.grouping).toLowerCase();
+  const out: Finding[] = [...(await scopeCheck(p.scope)), ...phoneCohortProblem(p.scope, "team schedule")];
+  if (!p.module) out.push({ level: "error", message: "Pick the module this schedule is for." });
+  if (!p.title.trim()) out.push({ level: "error", message: "No name for the slots — say what each one is, like “Preliminary Design Presentation”." });
+  if (!p.events.length) out.push({ level: "error", message: "No slots." });
+  if (p.events.length > 100) out.push({ level: "error", message: `${p.events.length} slots — the limit is 100 at once.` });
+
+  if (!/^[a-z][a-z0-9_]{0,29}$/.test(p.grouping)) out.push({ level: "error", message: `"${p.grouping}" isn't a grouping on a class list.` });
+
+  // An ID that isn't on the class list would be saved and shown to nobody.
+  const groupings = known === undefined ? await groupingsOf(db, p.scope.programme) : known;
+  if (p.scope.programme && groupings === null) {
+    out.push({ level: "warn", message: `Couldn't read the class list's ${noun}s to check these against them.` });
+  }
+  out.push(...checkTeams(p.events, groupings ? groupings.get(p.grouping) ?? new Set() : null, noun));
+
+  const bad = p.events.filter((e) => e.team && !groupingGroup(p.grouping, e.team)).map((e) => e.team);
+  if (bad.length) out.push({ level: "error", message: `Not usable as ${noun} IDs: ${[...new Set(bad)].slice(0, 6).join(", ")}.` });
+
+  // The ordinary checks for an added class, said once however many slots share the problem.
+  const said = new Set<string>();
+  for (const c of scheduleChanges(p)) {
+    for (const f of checkChange(c)) {
+      if (!said.has(f.message)) { said.add(f.message); out.push(f); }
+    }
+  }
+  return out;
 }
 
 /// What reading left out or reinterpreted, shown on the proposal rather than only in the
@@ -472,7 +584,7 @@ async function correctDocument(doc: DocProposal, message: string, history: Turn[
 
   if (doc.kind === "roster") {
     const out = await correctTable({
-      key, what: "class list", columns: ROSTER_COLUMNS.map(([c]) => c), rows: rosterTable(doc.rows), message, history,
+      key, what: "class list", columns: rosterColumns(doc.rows), rows: rosterTable(doc.rows), message, history,
     });
     if (!out.ops.length) return { ok: true, reply: out.reply || "Nothing to change.", meta: meta(out.usage) };
     const applied = applyToRoster(doc.rows, out.ops);
@@ -505,28 +617,30 @@ async function correctDocument(doc: DocProposal, message: string, history: Turn[
 /// it arrived. Its findings are recomputed after correcting, and saving checks everything
 /// again, so nothing here is taken on the browser's word.
 function documentFrom(raw: string): DocProposal | null {
-  let p: Record<string, any>;
+  let p: Untyped;
   try { p = JSON.parse(raw); } catch { return null; }
   const str = (v: unknown) => (typeof v === "string" && v.trim() ? v : null);
   const scope: Scope = { programme: String(p?.scope?.programme ?? ""), module: String(p?.scope?.module ?? "") };
   const log: Finding[] = (Array.isArray(p?.log) ? p.log : [])
-    .filter((f: any) => f && ["info", "warn", "error"].includes(f.level) && typeof f.message === "string")
-    .map((f: any) => ({ level: f.level, message: f.message, ...(Number.isInteger(f.row) ? { row: f.row } : {}) }));
+    .filter((f: Untyped) => f && ["info", "warn", "error"].includes(f.level) && typeof f.message === "string")
+    .map((f: Untyped) => ({ level: f.level, message: f.message, ...(Number.isInteger(f.row) ? { row: f.row } : {}) }));
 
   if (p?.kind === "roster" && Array.isArray(p.rows)) {
     const rows: RosterRow[] = p.rows
-      .map((r: any) => ({
+      .map((r: Untyped) => ({
         row: Number(r?.row), surname: str(r?.surname), given: str(r?.given), studentId: str(r?.studentId),
         group: str(r?.group), subgroup: str(r?.subgroup), day: str(r?.day), workshop: str(r?.workshop), drawing: str(r?.drawing),
+        extra: extraFrom(r?.extra),
       }))
       .filter((r: RosterRow) => Number.isInteger(r.row));
     return {
       kind: "roster", scope, courseKey: String(p.courseKey ?? ""), fileName: String(p.fileName ?? ""),
-      readBy: String(p.readBy ?? ""), rows, log, findings: [],
+      readBy: String(p.readBy ?? ""), mode: p.mode === "add" ? "add" : "replace",
+      matches: matchesFrom(p.matches), rows, log, findings: [],
     };
   }
   if (p?.kind === "rotation" && Array.isArray(p.sessions)) {
-    const sessions: RotationSession[] = p.sessions.map((s: any) => ({
+    const sessions: RotationSession[] = p.sessions.map((s: Untyped) => ({
       week: Number.isInteger(s?.week) ? s.week : null, date: str(s?.date), day: str(s?.day),
       start: str(s?.start), end: str(s?.end), module: str(s?.module), activity: str(s?.activity),
       groups: Array.isArray(s?.groups) ? s.groups.filter((g: unknown) => typeof g === "string") : null,
@@ -537,16 +651,42 @@ function documentFrom(raw: string): DocProposal | null {
   return null;
 }
 
+/// The administrator's answers about near-miss names, as sent back: source line -> a saved
+/// student's name key, or "" for "someone new". Anything else is dropped.
+function matchesFrom(v: unknown): Record<number, string> {
+  const out: Record<number, string> = {};
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return out;
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+    if (/^\d{1,6}$/.test(k) && typeof x === "string" && /^[a-z]{0,100}$/.test(x)) out[Number(k)] = x;
+  }
+  return out;
+}
+
+/// The further groupings on a row as the browser sent them back: short keys, text values.
+/// Anything else is dropped, and the database checks the same again.
+function extraFrom(v: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return out;
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+    if (/^[a-z][a-z0-9_]{0,29}$/.test(k) && typeof x === "string" && x.trim() && x.length <= 60) out[k] = x.trim();
+  }
+  return out;
+}
+
 function rosterProposal(
   scope: Scope, fileName: string, rows: RosterRow[], readBy: string,
   meta: AskResult["meta"], reply: string, extra: Finding[] = [],
 ): AskResult {
+  // Replace unless the file has no lab groups at all: replacing would wipe the groups already
+  // saved and put nothing in their place. Either can be changed on the proposal before saving.
+  const mode = rows.length > 0 && rows.every((r) => !r.group) ? "add" : "replace";
+  const where = scope.programme || "the selected programme";
   return {
     ok: true,
-    reply: `${reply} Accepting replaces ${scope.programme || "the selected programme"}'s class list.`,
+    reply: `${reply} Choose below whether saving replaces ${where}'s class list or adds to it.`,
     meta,
     proposal: {
-      kind: "roster", scope, courseKey: scope.programme, fileName, readBy, rows, log: extra,
+      kind: "roster", scope, courseKey: scope.programme, fileName, readBy, mode, rows, log: extra,
       findings: [...rosterScope(scope), ...extra, ...validateRoster(rows)],
     },
   };
@@ -560,8 +700,9 @@ function rosterScope(scope: Scope) {
 }
 
 /// Only what the database needs: the name reduced to its key, never the name as written.
-function members(rows: RosterRow[]) {
+function members(rows: RosterRow[], matches?: Record<number, string>) {
   return rows.map((r) => ({
+    ...(matches?.[r.row] ? { match_name_key: matches[r.row] } : {}),
     name_key: nameKey(r.given, r.surname),
     student_id: r.studentId,
     group: r.group,
@@ -569,7 +710,44 @@ function members(rows: RosterRow[]) {
     day: r.day,
     workshop: r.workshop,
     drawing: r.drawing,
+    extra: r.extra,
   }));
+}
+
+/// A name in an added file that looks like a saved student's without matching it: an extra
+/// middle name, a stray initial, one wrong letter, surname first. The database only finds the
+/// candidates (roster_merge_preview); nothing is merged until the administrator says so.
+export type NearMatch = {
+  row: number;
+  candidates: { key: string; group: string | null; subgroup: string | null; reason: string }[];
+};
+
+type Db = Awaited<ReturnType<typeof supabaseServer>>;
+
+async function nearMatches(
+  db: Db, proposal: Extract<Proposal, { kind: "roster" }>,
+): Promise<{ ok: true; near: NearMatch[] } | { ok: false; error: string }> {
+  const { data, error } = await db.rpc("roster_merge_preview", {
+    p_course_key: proposal.courseKey,
+    p_members: members(proposal.rows),
+  });
+  if (error) return { ok: false, error: error.message };
+  const byRow = new Map<number, NearMatch>();
+  for (const r of (data ?? []) as Untyped[]) {
+    const row = proposal.rows[Number(r.ord) - 1]?.row;
+    if (row === undefined) continue;
+    const n = byRow.get(row) ?? { row, candidates: [] };
+    n.candidates.push({ key: String(r.candidate), group: r.grp ?? null, subgroup: r.subgroup ?? null, reason: String(r.reason) });
+    byRow.set(row, n);
+  }
+  return { ok: true, near: [...byRow.values()] };
+}
+
+/// For the panel: the rows of an added file that look like students already saved.
+export async function previewMerge(proposal: Proposal): Promise<{ ok: true; near: NearMatch[] } | { ok: false; error: string }> {
+  if (!(await consoleOpen())) return { ok: false, error: "The console is locked, or this account isn't an admin." };
+  if (proposal.kind !== "roster" || proposal.mode !== "add" || !proposal.courseKey) return { ok: true, near: [] };
+  return nearMatches(await supabaseServer(), proposal);
 }
 
 /// Saving re-checks what is being saved, rather than trusting that it is the thing that was
@@ -623,16 +801,55 @@ export async function accept(proposal: Proposal) {
     return error ? { ok: false, error: error.message } : { ok: true };
   }
 
+  if (proposal.kind === "schedule") {
+    const part: SchedulePart = {
+      scope: proposal.scope, module: proposal.module, title: proposal.title, events: proposal.events,
+      grouping: proposal.grouping ?? "team",
+    };
+    const blocker = (await scheduleProblems(db, part)).find((f) => f.level === "error");
+    if (blocker) return { ok: false, error: blocker.message };
+    // Replaces the slots saved before for this grouping under this module and title, and saves
+    // these, as one step: a corrected schedule uploaded again doesn't leave every team with two.
+    const { error } = await db.rpc("save_team_schedule", {
+      p_course_key: proposal.scope.programme,
+      p_module: proposal.module,
+      p_title: proposal.title,
+      p_changes: scheduleChanges(part).map(toRow),
+    });
+    return error ? { ok: false, error: error.message } : { ok: true };
+  }
+
   if (proposal.kind === "roster") {
     const blocker = [...rosterScope(proposal.scope), ...validateRoster(proposal.rows)]
       .find((f) => f.level === "error");
     if (blocker) return { ok: false, error: blocker.message };
 
+    // Adding: every name that looks like a saved student's needs an answer, and an answer
+    // only counts if it names one of the candidates the database itself offered for that row.
+    const chosen: Record<number, string> = {};
+    if (proposal.mode === "add") {
+      const found = await nearMatches(db, proposal);
+      if (!found.ok) return { ok: false, error: found.error };
+      const undecided = found.near.filter((n) => proposal.matches?.[n.row] === undefined);
+      if (undecided.length) {
+        return {
+          ok: false,
+          error: `${undecided.length} name${undecided.length === 1 ? " looks" : "s look"} like ${undecided.length === 1 ? "a student" : "students"} already on the list. ` +
+            `Say whether each is the same person (row${undecided.length === 1 ? "" : "s"} ${undecided.map((n) => n.row).join(", ")}).`,
+        };
+      }
+      for (const n of found.near) {
+        const answer = proposal.matches?.[n.row];
+        if (answer && n.candidates.some((c) => c.key === answer)) chosen[n.row] = answer;
+      }
+    }
+
     const programme = programmeFor(proposal.courseKey);
     const { error } = await db.rpc("save_roster", {
       p_course_key: proposal.courseKey,
       p_title: programme?.name ?? null,
-      p_members: members(proposal.rows),
+      p_members: members(proposal.rows, chosen),
+      p_mode: proposal.mode === "add" ? "add" : "replace",
     });
     return error ? { ok: false, error: error.message } : { ok: true };
   }

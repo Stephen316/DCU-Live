@@ -1,59 +1,52 @@
-import React from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import React, { ReactNode, Ref } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useTimetableWidth } from './useTimetableWidth';
+import { kindLabel, activitySummary } from '../../core/activityCode';
 import { ClassHighlight, Deadline, deadlineKindLabel, displayTitle, highlightReason } from '../../core/deadline';
 import { locationDisplay, parsedLocations } from '../../core/roomLocation';
-import { WeekGrid as Placement, PlacedEvent } from '../../core/schedule';
+import { GridHours, WeekGrid as Placement, PlacedEvent } from '../../core/schedule';
 import { addDays, formatTime, formatWeekdayDayMonth, isSameDay, isWeekend, startOfDay, startOfWeek, weekdayShort } from '../../core/time';
-import { compactTitleOf, isOnline, TimetableEvent, titleOf } from '../../core/timetableEvent';
-import { DeadlineMark, Hatch, Icon, Txt, useWide } from '../../ui/components';
+import { compactTitleOf, eventTypeLabel, isOnline, shortTitleOf, staffText, TimetableEvent, titleOf } from '../../core/timetableEvent';
+import { DeadlineMark, Hatch, Icon, IconName, Txt } from '../../ui/components';
 import { MacShell } from '../../data/macShell';
 import { highlightIcon, highlightTint } from '../../ui/meaning';
-import { concentric, moduleTint, Radius, Space, useTheme, withAlpha, blend } from '../../ui/theme';
+import { FloatingBar, useDesktopRail, useTabBarClearance, useWeekFirst } from '../../ui/floatingBar';
+import { concentric, elevation, moduleTint, Radius, Space, useTheme, withAlpha } from '../../ui/theme';
 import { DayEvents } from './WeekModel';
 import { usePagerDrag } from './Pager';
 import { EditKind } from './editing';
+import { choiceKeys } from '../../ui/accessibility';
 import { useTutorialTarget } from '../tutorial/Tutorial';
 
-interface GridScale {
-  hourHeight: number;
-  gutter: number;
-  nowDot: number;
-  /** One line of text in a block, and the block's padding and border above and below it. */
-  lineHeight: number;
-  blockInset: number;
-  desktop: boolean;
-}
-
-const PHONE_SCALE: GridScale = {
-  hourHeight: 58,
-  gutter: 40,
-  nowDot: 7,
-  lineHeight: 13.5,
-  blockInset: 8,
-  desktop: false,
-};
-
-const DESKTOP_SCALE: GridScale = {
-  hourHeight: 88,
-  gutter: 64,
-  nowDot: 9,
-  lineHeight: 15,
-  blockInset: 6,
-  desktop: true,
-};
+/** An hour on the week grid: room for a short title and its room in a fifth of a phone. */
+export const WEEK_HOUR = 58;
+/** An hour on the day grid, where a class has the width for its type, room and lecturer too. */
+export const DAY_HOUR = 76;
+const GUTTER = 40;
+const NOW_DOT = 7;
+/** Between a block and its neighbours, and the hour lines it sits on. */
+const BLOCK_GAP = 2;
+/** One line of `caption2` text in a week block. */
+const WEEK_LINE = 13.5;
+/** One line of `footnote` text in a day block. */
+const DAY_LINE = 17;
+/** The Mac app's margin down each side of the grid: a window is wider than the week needs. */
+const MAC_SIDE = Space.xl;
 
 /**
- * A week laid out as a timetable grid: days across, hours down, classes as blocks.
- * Overlapping classes share the column width.
+ * A week laid out as a timetable grid: days across, hours down, classes as solid blocks in
+ * their module's colour. Overlapping classes share the column width.
  */
 export function WeekGridView({
-  eventsByDay, ghostsByDay, editing, weekStart, clashingIDs, highlight, dueAt, onSelect, onEdit, now,
+  eventsByDay, ghostsByDay, editing, isLoaded, weekStart, clashingIDs, highlight, dueAt, onSelect, onEdit, now,
 }: {
   eventsByDay: DayEvents[];
   /** The course's classes that aren't the student's, shown while editing. */
   ghostsByDay: DayEvents[];
   /** Edit timetable is on: a tap adds a ghost or removes a class instead of opening it. */
   editing: boolean;
+  /** The week's classes have arrived, so an empty grid is a free week and says so. */
+  isLoaded: boolean;
   weekStart: Date | null;
   clashingIDs: Set<string>;
   highlight: (event: TimetableEvent) => ClassHighlight | null;
@@ -62,18 +55,18 @@ export function WeekGridView({
   onEdit: (event: TimetableEvent, kind: EditKind) => void;
   now: Date;
 }) {
-  const theme = useTheme();
   const pagerDrag = usePagerDrag();
-  const [inMacApp] = React.useState(() => MacShell.isPresent());
-  const wide = useWide();
-  const onDesktop = inMacApp || wide;
-  const [availableHeight, setAvailableHeight] = React.useState(0);
-  const shownDays = editing ? [...eventsByDay, ...ghostsByDay] : eventsByDay;
+  // The week as the front page: it has arrows, and the tour points at the grid itself.
+  const weekFirst = useWeekFirst();
+  // Only what falls between 8am and 9pm: the grid never draws the night.
+  const shownDays = (editing ? [...eventsByDay, ...ghostsByDay] : eventsByDay)
+    .map((d) => ({ ...d, events: weekFirst ? d.events : d.events.filter(GridHours.shows) }));
+  const all = shownDays.flatMap((d) => d.events);
   const ghostIDs = new Set(editing ? ghostsByDay.flatMap((d) => d.events.map((e) => e.id)) : []);
-  // The tutorial has the student open the week's first class from here; a desktop window's also
+  // The tutorial has the student open the week's first class from here; the Mac's also
   // points at the grid itself, which is all its timetable is.
-  const gridTarget = useTutorialTarget('weekGrid', onDesktop);
-  const firstID = eventsByDay.flatMap((d) => d.events).reduce<TimetableEvent | null>((a, e) => (!a || e.start < a.start ? e : a), null)?.id ?? null;
+  const gridTarget = useTutorialTarget('weekGrid', weekFirst);
+  const firstID = eventsByDay.flatMap((d) => d.events).filter((event) => weekFirst || GridHours.shows(event)).reduce<TimetableEvent | null>((a, e) => (!a || e.start < a.start ? e : a), null)?.id ?? null;
 
   // Mon–Fri, plus a weekend day only when something is scheduled on it.
   const anchor = shownDays[0]?.day ?? weekStart;
@@ -81,193 +74,208 @@ export function WeekGridView({
     ? Array.from({ length: 7 }, (_, i) => addDays(startOfWeek(anchor), i))
         .filter((d) => !isWeekend(d) || shownDays.some((e) => isSameDay(e.day, d)))
     : [];
-
-  const all = shownDays.flatMap((d) => d.events);
-  const hours = (() => {
-    if (!onDesktop) {
-      // Phone: as before, just the hours the week's classes span.
-      if (all.length === 0) return range(9, 18);
-      const low = Math.min(...all.map((e) => e.start.getHours()));
-      const high = Math.max(...all.map((e) => (e.end.getMinutes() > 0 ? e.end.getHours() + 1 : e.end.getHours())), low + 1);
-      return range(low, high);
-    }
-    // Desktop: 8am–6pm; only actual classes can extend the displayed range.
-    const low = all.length === 0 ? 8 : Math.min(8, ...all.map((e) => e.start.getHours()));
-    const high = all.length === 0
-      ? 18
-      : Math.max(18, ...all.map((e) => (e.end.getMinutes() > 0 ? e.end.getHours() + 1 : e.end.getHours())), low + 1);
-    return range(low, high);
-  })();
-  // Leave the weekday heading and frame visible, then fit every hour into the window.
-  const scale = onDesktop ? { ...DESKTOP_SCALE, hourHeight: availableHeight > 0 ? Math.max(20, (availableHeight - 56 - 2 - 24) / (hours.length - 1)) : 40 } : PHONE_SCALE;
-  const gridHeight = onDesktop ? (hours.length - 1) * scale.hourHeight + 24 : hours.length * scale.hourHeight;
-
-  const offsetY = (date: Date) => ((date.getHours() - hours[0]) * 60 + date.getMinutes()) / 60 * scale.hourHeight;
+  const hours = weekFirst ? GridHours.desktop(all) : GridHours.of(all);
 
   return (
-    <View style={[styles.fill, { backgroundColor: theme.canvas }, onDesktop && styles.desktopOuter]}>
-      <View
-        onLayout={(e) => setAvailableHeight(e.nativeEvent.layout.height)}
-        ref={gridTarget}
-        collapsable={false}
-        style={[
-          styles.fill,
-          onDesktop && [styles.desktopFrame, { borderColor: theme.separator, backgroundColor: theme.canvas }],
-        ]}
-      >
-        <GridBody
-          days={days}
-          hours={hours}
-          gridHeight={gridHeight}
-          scale={scale}
-          now={now}
-          renderColumn={(day, width) => {
-            const placed = Placement.place(shownDays.filter((d) => isSameDay(d.day, day)).flatMap((d) => d.events));
-            return placed.map((item) => {
-              const edit: EditKind | undefined = !editing ? undefined : ghostIDs.has(item.event.id) ? 'add' : 'remove';
-              return (
-                <Block
-                  key={`${edit ?? ''}${item.event.id}`}
-                  item={item}
-                  dayWidth={width}
-                  top={offsetY(item.event.start)}
-                  scale={scale}
-                  highlight={edit === 'add' ? null : highlight(item.event)}
-                  due={edit === 'add' ? [] : dueAt(item.event)}
-                  isClashing={!editing && clashingIDs.has(item.event.id)}
-                  edit={edit}
-                  isFirst={!editing && item.event.id === firstID}
-                  onPress={() => {
-                    if (pagerDrag.isSuppressingTaps()) return;
-                    if (edit) onEdit(item.event, edit);
-                    else onSelect(item.event);
-                  }}
-                />
-              );
-            });
-          }}
-        />
+    <TimeGrid
+      cardRef={gridTarget}
+      heads={days}
+      columns={days}
+      hours={hours}
+      hourHeight={WEEK_HOUR}
+      now={now}
+      empty={isLoaded && all.length === 0 ? {
+        title: 'No classes this week',
+        message: editing ? 'Your course has nothing on this week.' : 'Use Previous week or Next week to see other weeks.',
+      } : null}
+      renderColumn={(day, width, rowHeight) =>
+        Placement.place(shownDays.filter((d) => isSameDay(d.day, day)).flatMap((d) => d.events)).map((item) => {
+          const edit: EditKind | undefined = !editing ? undefined : ghostIDs.has(item.event.id) ? 'add' : 'remove';
+          return (
+            <Block
+              key={`${edit ?? ''}${item.event.id}`}
+              item={item}
+              columnWidth={width}
+              hours={hours}
+              hourHeight={rowHeight}
+              highlight={edit === 'add' ? null : highlight(item.event)}
+              due={edit === 'add' ? [] : dueAt(item.event)}
+              isClashing={!editing && clashingIDs.has(item.event.id)}
+              edit={edit}
+              isFirst={!editing && item.event.id === firstID}
+              onPress={() => {
+                if (pagerDrag.isSuppressingTaps()) return;
+                if (edit) onEdit(item.event, edit);
+                else onSelect(item.event);
+              }}
+            />
+          );
+        })
+      }
+    />
+  );
+}
+
+/**
+ * The card both timetables are drawn on: the weekday names across the top, an hours column
+ * down the left, and a column per day below — five for the week, one for the day. On the day,
+ * the weekday names are the week the day is in, the shown one filled violet, and a tap on
+ * another goes to it.
+ */
+export function TimeGrid({
+  heads, columns, hours, hourHeight: defaultHeight, now, renderColumn, empty, selected, onPick, cardRef, headRef,
+}: {
+  /** The weekday names across the top. */
+  heads: Date[];
+  /** The days drawn below them: every one of `heads` on the week, the one shown on the day. */
+  columns: Date[];
+  hours: number[];
+  hourHeight: number;
+  now: Date;
+  renderColumn: (day: Date, width: number, rowHeight: number) => ReactNode;
+  /** Said over an empty grid, so a free day or week doesn't read as the app having broken. */
+  empty: { title: string; message: string } | null;
+  /** The day the day view is showing, ringed in the heads. */
+  selected?: Date;
+  onPick?: (day: Date) => void;
+  cardRef?: Ref<View>;
+  headRef?: Ref<View>;
+}) {
+  const theme = useTheme();
+  const headerID = React.useId();
+  const clearance = useTabBarClearance();
+  const rail = useDesktopRail();
+  const edgeClearance = rail ? clearance : clearance - FloatingBar.fade / 4;
+  const [bottomInset, setBottomInset] = React.useState(0);
+  const scrollOffset = React.useRef(0);
+  const [onMac] = React.useState(() => MacShell.isPresent());
+  const { ref: grid, width, onLayout } = useTimetableWidth();
+  const inner = Math.max(0, width - GUTTER - Space.s);
+  const headWidth = Math.max(44, inner / Math.max(heads.length, 1));
+  const columnWidth = Math.max(58, inner / Math.max(columns.length, 1));
+  const [viewport, setViewport] = React.useState(0);
+  const hourHeight = rail && !onPick && viewport > 0
+    ? Math.max(32, (viewport - Space.m * 2 - clearance) / (hours.length - 1))
+    : defaultHeight;
+  const gridHeight = (hours.length - 1) * hourHeight;
+
+  return (
+    <View style={[styles.fill, { backgroundColor: theme.canvas, paddingBottom: bottomInset }, styles.cardSides, onMac && styles.macSides]}>
+      <View ref={cardRef} collapsable={false} style={[styles.card, { backgroundColor: theme.surface }, elevation(theme)]}>
+        <View style={styles.fill} ref={grid} onLayout={onLayout}>
+          <View ref={headRef} collapsable={false} style={styles.header} accessibilityRole={onPick ? "tablist" : undefined} accessibilityLabel={onPick ? "Days of the week" : undefined}>
+            <View style={{ width: GUTTER }} />
+            {heads.map((day) => (
+              <DayHead key={day.getTime()} id={`${headerID}-${day.getTime()}`} panelID={`${headerID}-panel`} day={day} width={headWidth} now={now} selected={selected} onPick={onPick} />
+            ))}
+          </View>
+          {/* Runs from the first hour to the last and no further; pulled past either, it rubber-bands back. */}
+          <ScrollView
+            contentContainerStyle={[styles.gridScroll, { paddingBottom: Space.m + clearance - bottomInset }]}
+            showsVerticalScrollIndicator={false}
+            scrollEventThrottle={16}
+            onLayout={({ nativeEvent: { layout } }) => {
+              const fullHeight = layout.height + bottomInset;
+              if (rail && !onPick && layout.height > 0) setViewport(fullHeight);
+              const remaining = Math.max(0, gridHeight + Space.m * 2 + clearance - fullHeight - scrollOffset.current);
+              setBottomInset(Math.max(0, edgeClearance - remaining));
+            }}
+            onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+              scrollOffset.current = contentOffset.y;
+              const remaining = Math.max(0, contentSize.height - layoutMeasurement.height - contentOffset.y);
+              // Trade inner padding for space below the card, keeping the scroll range stable.
+              setBottomInset(Math.max(0, edgeClearance - remaining));
+            }}
+          >
+            <View style={styles.gridRow}>
+              <View style={{ width: GUTTER, height: gridHeight }} aria-hidden importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                {hours.map((hour) => (
+                  <Txt key={hour} type="caption2" color={theme.inkTertiary} style={[styles.hourLabel, { top: (hour - hours[0]) * hourHeight - 7 }]}>
+                    {hourLabel(hour)}
+                  </Txt>
+                ))}
+              </View>
+              {width > 0
+                ? columns.map((day) => (
+                    <View key={day.getTime()} style={{ width: columnWidth, height: gridHeight }}
+                      {...(onPick
+                        ? { role: 'tabpanel' as const, nativeID: `${headerID}-panel` }
+                        : { role: 'group' as const })}
+                      aria-labelledby={`${headerID}-${day.getTime()}`}
+                    >
+                      {hours.map((hour) => (
+                        <View key={hour} pointerEvents="none" style={[styles.hourLine, { top: (hour - hours[0]) * hourHeight, backgroundColor: theme.gridLine }]} />
+                      ))}
+                      {renderColumn(startOfDay(day), columnWidth, hourHeight)}
+                    </View>
+                  ))
+                : null}
+              {width > 0 ? <NowLine days={columns} hours={hours} hourHeight={hourHeight} dayWidth={columnWidth} now={now} /> : null}
+            </View>
+          </ScrollView>
+          {empty ? (
+            <View pointerEvents="none" style={styles.emptyOver}>
+              <View style={styles.emptyCard}>
+                <Txt type="title3" style={styles.centred}>{empty.title}</Txt>
+                <Txt type="subheadline" color={theme.inkSecondary} style={styles.centred}>{empty.message}</Txt>
+              </View>
+            </View>
+          ) : null}
+        </View>
       </View>
     </View>
   );
 }
 
-function GridBody({
-  days, hours, gridHeight, scale, now, renderColumn,
-}: {
-  days: Date[];
-  hours: number[];
-  gridHeight: number;
-  scale: GridScale;
+/**
+ * A weekday over its column: the short name, and the date on a disc. Today's disc is filled
+ * violet on the week. On the day, the day shown is the filled one and today is ringed.
+ */
+function DayHead({ day, id, panelID, width, now, selected, onPick }: {
+  id: string;
+  panelID: string;
+  day: Date;
+  width: number;
   now: Date;
-  renderColumn: (day: Date, width: number) => React.ReactNode;
+  selected?: Date;
+  onPick?: (day: Date) => void;
 }) {
   const theme = useTheme();
-  const [width, setWidth] = React.useState(0);
-  const columns = Math.max(days.length, 1);
-  const rightPad = scale.desktop ? 0 : 8;
-  const dayWidth = Math.max(58, (width - scale.gutter - rightPad) / columns);
-  const lineThickness = scale.desktop ? 1 : StyleSheet.hairlineWidth;
-
-  return (
-    <View style={styles.fill} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-      <View
-        style={[
-          styles.header,
-          scale.desktop && styles.headerDesktop,
-          {
-            borderBottomWidth: lineThickness,
-            borderBottomColor: theme.separator,
-            backgroundColor: scale.desktop ? theme.surface : theme.canvas,
-          },
-        ]}
-      >
-        <View style={{ width: scale.gutter }} />
-        {days.map((day) => {
-          const today = isSameDay(day, now);
-          return (
-            <View
-              key={day.getTime()}
-              style={[
-                styles.dayHead,
-                scale.desktop && [styles.dayHeadDesktop, { borderLeftWidth: lineThickness, borderLeftColor: theme.separator }],
-                { width: dayWidth },
-              ]}
-              accessible
-              accessibilityRole="header"
-              accessibilityLabel={formatWeekdayDayMonth(day)}
-              accessibilityState={{ selected: today }}
-            >
-              <Txt type={scale.desktop ? 'subheadline' : 'caption2'} color={today ? theme.accent : theme.inkSecondary} style={scale.desktop ? styles.semibold : undefined}>
-                {weekdayShort(day)}
-              </Txt>
-              <Txt type={scale.desktop ? 'title3' : 'footnote'} color={today ? theme.accent : theme.ink} style={today ? styles.bold : undefined}>
-                {day.getDate()}
-              </Txt>
-            </View>
-          );
-        })}
+  const today = isSameDay(day, now);
+  const filled = selected ? isSameDay(day, selected) : today;
+  const ringed = !!selected && today && !filled;
+  const content = (
+    <>
+      <Txt type="caption2" color={filled || ringed ? theme.accent : theme.inkSecondary} style={filled ? styles.semibold : undefined}>{weekdayShort(day)}</Txt>
+      <View style={[styles.disc, filled && { backgroundColor: theme.accent }, ringed && { borderWidth: 1.5, borderColor: theme.accent }]}>
+        <Txt type="footnote" color={filled ? theme.onAccent : ringed ? theme.accent : theme.ink} style={filled || ringed ? styles.bold : undefined}>
+          {day.getDate()}
+        </Txt>
       </View>
-      <ScrollView contentContainerStyle={[styles.gridScroll, scale.desktop && styles.gridScrollDesktop]} showsVerticalScrollIndicator={false}>
-        <View style={[styles.gridRow, scale.desktop && { borderBottomWidth: lineThickness, borderBottomColor: theme.separator }]}>
-          <View
-            style={[
-              { width: scale.gutter, height: gridHeight },
-              scale.desktop && { backgroundColor: blend(theme.canvas, theme.surface, 0.5) },
-            ]}
-            importantForAccessibility="no-hide-descendants"
-            accessibilityElementsHidden
-          >
-            {hours.map((hour) => (
-              <View key={hour} style={{ position: 'absolute', left: 0, right: 0, top: (hour - hours[0]) * scale.hourHeight }}>
-                <Txt
-                  type={scale.desktop ? 'subheadline' : 'caption2'}
-                  color={theme.inkSecondary}
-                  style={[
-                    styles.hourLabel,
-                    scale.desktop && styles.hourLabelDesktop,
-                    { top: scale.desktop ? 4 : -6 },
-                  ]}
-                >
-                  {hourLabel(hour)}
-                </Txt>
-              </View>
-            ))}
-          </View>
-          {width > 0
-            ? days.map((day) => (
-                <View
-                  key={day.getTime()}
-                  style={{
-                    width: dayWidth,
-                    height: gridHeight,
-                    borderLeftWidth: lineThickness,
-                    borderLeftColor: theme.separator,
-                  }}
-                >
-                  {/* The header already owns the top divider; draw it only once. */}
-                  {hours.filter((_, index) => !scale.desktop || index > 0).map((hour) => (
-                    <View
-                      key={hour}
-                      pointerEvents="none"
-                      style={{
-                        position: 'absolute',
-                        left: 0,
-                        right: 0,
-                        top: (hour - hours[0]) * scale.hourHeight,
-                        height: lineThickness,
-                        backgroundColor: theme.separator,
-                      }}
-                    />
-                  ))}
-                  {renderColumn(startOfDay(day), dayWidth)}
-                </View>
-              ))
-            : null}
-          {width > 0 ? <NowLine days={days} hours={hours} dayWidth={dayWidth} scale={scale} now={now} /> : null}
-        </View>
-      </ScrollView>
-    </View>
+    </>
+  );
+  if (!onPick) {
+    return (
+      <View nativeID={id} style={[styles.dayHead, { width }]} accessible accessibilityRole="header"
+        accessibilityLabel={`${formatWeekdayDayMonth(day)}${today ? ", today" : ""}`}>
+        {content}
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      nativeID={id}
+      onPress={() => onPick(day)}
+      accessibilityRole="tab"
+      {...choiceKeys(filled)}
+      aria-selected={filled}
+      aria-controls={panelID}
+      accessibilityLabel={`${formatWeekdayDayMonth(day)}${today ? ', today' : ''}`}
+      accessibilityState={{ selected: filled }}
+      style={({ pressed }) => [styles.dayHead, { width, opacity: pressed ? 0.6 : 1 }]}
+    >
+      {content}
+    </Pressable>
   );
 }
 
@@ -276,49 +284,47 @@ function GridBody({
  * line with a dot across today, and a faint one across the rest of the week. It moves as the
  * clock ticks, and shows only while today is on the grid and inside its hours.
  */
-function NowLine({ days, hours, dayWidth, scale, now }: { days: Date[]; hours: number[]; dayWidth: number; scale: GridScale; now: Date }) {
+function NowLine({ days, hours, hourHeight, dayWidth, now }: { days: Date[]; hours: number[]; hourHeight: number; dayWidth: number; now: Date }) {
   const theme = useTheme();
   const today = days.findIndex((d) => isSameDay(d, now));
   const minutes = (now.getHours() - hours[0]) * 60 + now.getMinutes();
-  if (today < 0 || hours.length === 0 || minutes < 0 || minutes > hours.length * 60) return null;
-  const top = (minutes / 60) * scale.hourHeight;
-  const todayLeft = scale.gutter + today * dayWidth;
+  if (today < 0 || hours.length === 0 || minutes < 0 || minutes > (hours.length - 1) * 60) return null;
+  const top = (minutes / 60) * hourHeight;
+  const todayLeft = GUTTER + today * dayWidth;
   return (
-    <View pointerEvents="none" style={[styles.now, { top }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <View style={[styles.nowAcross, { left: scale.gutter, width: days.length * dayWidth, backgroundColor: withAlpha(theme.now, 0.35) }]} />
+    <View pointerEvents="none" style={[styles.now, { top }]} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View style={[styles.nowAcross, { left: GUTTER, width: days.length * dayWidth, backgroundColor: withAlpha(theme.now, 0.35) }]} />
       <View style={[styles.nowToday, { left: todayLeft, width: dayWidth, backgroundColor: theme.now }]} />
-      <View style={{
-        position: 'absolute',
-        left: todayLeft - scale.nowDot / 2,
-        top: -scale.nowDot / 2,
-        width: scale.nowDot,
-        height: scale.nowDot,
-        borderRadius: scale.nowDot / 2,
-        backgroundColor: theme.now,
-      }} />
-      {/* On the canvas, so it covers the hour label it lands on. */}
-      <Txt
-        type={scale.desktop ? 'footnote' : 'caption2'}
-        color={theme.now}
-        style={[
-          styles.nowTime,
-          { width: scale.gutter - (scale.desktop ? 8 : 2), top: scale.desktop ? -9 : -7, backgroundColor: theme.canvas },
-        ]}
-        maxFontSizeMultiplier={1.2}
-      >
+      <View style={[styles.nowDot, { left: todayLeft - NOW_DOT / 2, backgroundColor: theme.now }]} />
+      {/* On the card's own colour, so it covers the hour label it lands on. */}
+      <Txt type="caption2" color={theme.now} style={[styles.nowTime, { backgroundColor: theme.surface }]} maxFontSizeMultiplier={1.2}>
         {formatTime(now)}
       </Txt>
     </View>
   );
 }
 
-function Block({
-  item, dayWidth, top, scale, highlight, due, isClashing, edit, isFirst = false, onPress,
+/** A white pill on a block: "Starts in 20 min", "Reported cancelled". */
+export interface BlockChip {
+  text: string;
+  color: string;
+  icon?: IconName;
+}
+
+/**
+ * One class on a grid: a solid block of its module's colour with white type, as a coloured-in
+ * paper timetable. A state is a white badge in its corner rather than an outline, which reads
+ * on every module colour where a coloured line fought with them. On the week a block has room
+ * for its name, type and room; on the day (`detail`) it also has its times, lecturer, what's
+ * due at it and a chip saying when it starts.
+ */
+export function Block({
+  item, columnWidth, hours, hourHeight, highlight, due, isClashing, edit, isFirst = false, detail, onPress,
 }: {
   item: PlacedEvent;
-  dayWidth: number;
-  top: number;
-  scale: GridScale;
+  columnWidth: number;
+  hours: number[];
+  hourHeight: number;
   highlight: ClassHighlight | null;
   due: Deadline[];
   isClashing: boolean;
@@ -326,6 +332,8 @@ function Block({
   edit?: EditKind;
   /** The week's first class, which the tutorial has the student open. */
   isFirst?: boolean;
+  /** The day view's fuller block: a chip, and whether the class is already over. */
+  detail?: { chip: BlockChip | null; past: boolean };
   onPress: () => void;
 }) {
   const theme = useTheme();
@@ -334,37 +342,33 @@ function Block({
   const ghost = edit === 'add';
   // Settled as not running: greyed out, its module colour gone, so it reads as not there.
   const cancelled = highlight?.kind === 'cancelled';
-  const width = dayWidth / item.columnCount;
-  const height = Math.max(scale.desktop ? 20 : 26, (event.end.getTime() - event.start.getTime()) / 3_600_000 * scale.hourHeight);
-  const tint = cancelled ? theme.inkTertiary : moduleTint(theme, event.activity.moduleCode ?? titleOf(event));
-  // A highlight outranks a clash outline: not running, or a deadline today, matters more
-  // than an overlap the student has already seen. On desktop, every block gets a subtle module
-  // border so adjacent hours and columns stay crisply delineated.
-  const defaultBorder = scale.desktop ? withAlpha(tint, 0.45) : 'transparent';
-  const border = cancelled
-    ? withAlpha(theme.inkTertiary, 0.5)
-    : highlight
-      ? highlightTint(highlight, theme)
-      : isClashing
-        ? withAlpha(theme.tint.off, 0.55)
-        : defaultBorder;
+  const solid = !ghost && !cancelled;
+  const width = columnWidth / item.columnCount;
+  // Placed by the part the grid draws: a class running past 9pm is cut off at the last line.
+  const span = GridHours.clip(event, hours);
+  const top = ((span.start.getHours() - hours[0]) * 60 + span.start.getMinutes()) / 60 * hourHeight;
+  const height = Math.max(26, (span.end.getTime() - span.start.getTime()) / 3_600_000 * hourHeight);
+  const tint = moduleTint(theme, event.activity.moduleCode ?? titleOf(event));
+  const ink = solid ? '#FFFFFF' : theme.ink;
+  const inkSoft = solid ? 'rgba(255, 255, 255, 0.85)' : theme.inkSecondary;
   const first = parsedLocations(event)[0];
   const room = first ? first.buildingName ?? first.code : null;
-  // The title wraps into whatever height the class has; the room takes the last line only
-  // when that still leaves the title two.
-  const lines = Math.max(1, Math.floor((height - scale.blockInset) / scale.lineHeight));
-  const showsRoom = room !== null && lines >= 3 && (!scale.desktop || width >= 100);
-  const titleLines = showsRoom ? lines - 1 : lines;
-  const blockRadius = scale.desktop ? Radius.control : Radius.block;
-  const inset = scale.desktop ? 2 : 1;
+  const roomLabel = locationDisplay(event);
+  const action = edit === "add" ? "Add" : edit === "remove" ? "Remove" : null;
   const spoken = [
+    action ? `${action} ${titleOf(event)}` : titleOf(event),
+    `${formatWeekdayDayMonth(event.start)} ${event.start.getFullYear()}`,
+    `${formatTime(event.start)} to ${formatTime(event.end)}`,
+    activitySummary(event.activity),
+    eventTypeLabel(event.type),
+    roomLabel === "—" ? (isOnline(event) ? null : "Room not listed") : roomLabel,
+    detail ? staffText(event) : null,
     ghost ? 'Not in your timetable' : null,
     highlight ? highlightReason(highlight) : null,
+    detail?.chip && !highlight ? detail.chip.text : null,
     ...due.map((d) => `Due at this class, ${deadlineKindLabel(d.kind)}: ${displayTitle(d)}`),
-    titleOf(event),
-    `${formatTime(event.start)} to ${formatTime(event.end)}`,
-    locationDisplay(event),
     isClashing ? 'Overlaps another class' : null,
+    detail?.past ? 'Finished' : null,
   ].filter(Boolean).join(', ');
 
   return (
@@ -373,64 +377,153 @@ function Block({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={spoken}
-      accessibilityHint={edit === 'add' ? 'Adds it to your timetable' : edit === 'remove' ? 'Removes it from your timetable' : undefined}
+      {...(Platform.OS === "web" ? { dataSet: { classId: event.id } } : {})}
+      accessibilityHint={edit ? 'Choose whether this applies once or every week' : 'Opens the class'}
       style={({ pressed }) => [
         styles.block,
         {
-          left: item.column * width + inset,
-          top: top + inset,
-          width: Math.max(width - inset * 2, 10),
-          height: height - inset * 2,
-          borderRadius: blockRadius,
+          left: item.column * width + BLOCK_GAP / 2 + 1,
+          top: top + BLOCK_GAP / 2,
+          width: Math.max(width - BLOCK_GAP - 2, 10),
+          height: height - BLOCK_GAP,
           // A ghost is only an outline: there, but not yet the student's.
-          backgroundColor: blend(theme.canvas, tint, ghost ? 0.05 : cancelled ? 0.1 : 0.18),
-          borderColor: ghost ? withAlpha(tint, 0.7) : border,
-          borderWidth: highlight && !cancelled ? 2 : scale.desktop ? 1 : 1.5,
+          backgroundColor: ghost ? withAlpha(tint, 0.06) : cancelled ? theme.raised : tint,
+          borderColor: ghost ? withAlpha(tint, 0.7) : cancelled ? withAlpha(theme.inkTertiary, 0.4) : 'transparent',
+          borderWidth: ghost || cancelled ? 1.5 : 0,
           borderStyle: ghost ? 'dashed' : 'solid',
-          opacity: pressed ? 0.7 : 1,
+          boxShadow: solid ? '0 1px 2px rgba(0, 0, 0, 0.12)' : undefined,
+          opacity: pressed ? 0.75 : detail?.past ? 0.55 : 1,
         },
       ]}
     >
-      {isOnline(event) ? <Hatch color={withAlpha(theme.tint.online, 0.28)} spacing={7} origin={{ x: item.column * width + inset, y: top + inset }} /> : null}
-      {ghost ? null : <View style={[styles.bar, scale.desktop && styles.barDesktop, { backgroundColor: tint }]} />}
-      <View style={[styles.blockText, scale.desktop && styles.blockTextDesktop, (ghost || cancelled) && styles.faded]}>
-        <Txt type={scale.desktop && width >= 100 ? 'footnote' : 'caption2'} numberOfLines={titleLines} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.bold} maxFontSizeMultiplier={1.4}>
-          {compactTitleOf(event)}
-        </Txt>
-        {showsRoom ? (
-          <Txt type="caption2" numberOfLines={1} color={theme.inkSecondary} maxFontSizeMultiplier={1.4}>{room}</Txt>
-        ) : null}
-      </View>
+      {isOnline(event) ? (
+        <Hatch color={solid ? 'rgba(255, 255, 255, 0.18)' : withAlpha(theme.tint.online, 0.28)} spacing={7} origin={{ x: item.column * width, y: top }} />
+      ) : null}
+      {detail ? (
+        <DayBlockText event={event} height={height} due={due} chip={highlight ? chipFor(highlight, theme) : detail.chip} ink={ink} inkSoft={inkSoft} faded={ghost || cancelled} struck={cancelled} />
+      ) : (
+        <WeekBlockText event={event} height={height} room={room} ink={ink} inkSoft={inkSoft} faded={ghost || cancelled} />
+      )}
       {edit ? (
-        <View
-          style={[
-            styles.editMark,
-            {
-              backgroundColor: theme.canvas,
-              borderRadius: scale.desktop ? 9 : 7,
-              borderBottomRightRadius: concentric(blockRadius, 1),
-            },
-          ]}
-        >
-          <Icon name={edit} size={scale.desktop ? 18 : 14} color={edit === 'add' ? theme.accent : theme.tint.off} />
+        <View style={[styles.editMark, { backgroundColor: theme.surface }]}>
+          <Icon name={edit} size={detail ? 22 : 14} color={edit === 'add' ? theme.accent : theme.tint.off} />
         </View>
       ) : null}
-      {/* The "!" wins the corner: the border already says a class is off or greyed out, but only this says something's due. */}
+      {/* The "!" wins the corner: the badge for news is only one of the ways a class says so, but only this says something's due. */}
       {due.length > 0 ? (
-        <View style={[styles.corner, scale.desktop && styles.cornerDesktop]}>
-          <DeadlineMark size={scale.desktop ? 16 : 12} />
+        <View style={styles.corner}><DeadlineMark size={detail ? 18 : 16} /></View>
+      ) : highlight && !detail ? (
+        <View style={[styles.corner, styles.badge, { backgroundColor: '#FFFFFF' }]}>
+          <Icon name={highlightIcon(highlight)} size={11} color={highlightTint(highlight, theme)} />
         </View>
-      ) : highlight ? (
-        <View style={[styles.corner, scale.desktop && styles.cornerDesktop]}>
-          <Icon name={highlightIcon(highlight)} size={scale.desktop ? 15 : 11} color={highlightTint(highlight, theme)} />
+      ) : isClashing ? (
+        <View style={[styles.corner, styles.badge, { backgroundColor: '#FFFFFF' }]}>
+          <Icon name="alert" size={11} color={theme.tint.off} />
         </View>
       ) : null}
     </Pressable>
   );
 }
 
-function range(low: number, high: number): number[] {
-  return Array.from({ length: high - low + 1 }, (_, i) => low + i);
+function chipFor(highlight: ClassHighlight, theme: ReturnType<typeof useTheme>): BlockChip {
+  return { text: highlightReason(highlight), color: highlight.kind === 'cancelled' ? theme.inkSecondary : highlightTint(highlight, theme), icon: highlightIcon(highlight) };
+}
+
+/**
+ * A week block's words: the name, wrapped into whatever height the class has, then its type
+ * and room underneath when that still leaves the name two lines.
+ */
+function WeekBlockText({ event, height, room, ink, inkSoft, faded }: {
+  event: TimetableEvent; height: number; room: string | null; ink: string; inkSoft: string; faded: boolean;
+}) {
+  const lines = Math.max(1, Math.floor((height - 8) / WEEK_LINE));
+  const showsKind = lines >= 4;
+  const showsRoom = room !== null && lines >= 3;
+  const titleLines = Math.max(1, lines - (showsKind ? 1 : 0) - (showsRoom ? 1 : 0));
+  return (
+    <View style={[styles.weekText, faded && styles.faded]}>
+      <Txt type="caption2" numberOfLines={titleLines} style={styles.bold} color={ink} maxFontSizeMultiplier={1.4}>
+        {compactTitleOf(event)}
+      </Txt>
+      {showsKind ? <Txt type="caption2" numberOfLines={1} color={inkSoft} maxFontSizeMultiplier={1.4}>{kindLabel(event.activity.kind)}</Txt> : null}
+      {showsRoom ? <Txt type="caption2" numberOfLines={1} color={inkSoft} maxFontSizeMultiplier={1.4}>{room}</Txt> : null}
+    </View>
+  );
+}
+
+/**
+ * A day block's words, as many as its height holds, most useful first: the name, its times
+ * and type, a chip (when it starts, or the news about it), the room, what's due, the lecturer.
+ */
+function DayBlockText({ event, height, due, chip, ink, inkSoft, faded, struck }: {
+  event: TimetableEvent; height: number; due: Deadline[]; chip: BlockChip | null; ink: string; inkSoft: string; faded: boolean; struck: boolean;
+}) {
+  const room = locationDisplay(event) === '—' ? null : locationDisplay(event);
+  const staff = staffText(event);
+  // Lines after the name's first, handed out in order of use; whatever is over gives the name a second.
+  const budget = Math.max(1, Math.floor((height - 14) / DAY_LINE)) - 1;
+  const showsMeta = budget >= 1;
+  const afterMeta = budget - (showsMeta ? 1 : 0);
+  const showsChip = !!chip && afterMeta >= 1.4;
+  const afterChip = afterMeta - (showsChip ? 1.4 : 0);
+  const showsRoom = !!room && afterChip >= 1;
+  const afterRoom = afterChip - (showsRoom ? 1 : 0);
+  const shownDue = due.slice(0, Math.max(0, Math.floor(afterRoom)));
+  const afterDue = afterRoom - shownDue.length;
+  const showsStaff = !!staff && afterDue >= 1;
+  const titleLines = afterDue - (showsStaff ? 1 : 0) >= 1 ? 2 : 1;
+  return (
+    <View style={[styles.dayText, faded && styles.faded]}>
+      <Txt type="subheadline" numberOfLines={titleLines} color={ink} style={[styles.bold, struck && styles.struck]}>{shortTitleOf(event)}</Txt>
+      {showsMeta ? (
+        <Txt type="footnote" numberOfLines={1} color={inkSoft} style={styles.tabular}>
+          {formatTime(event.start)} – {formatTime(event.end)} · {activitySummary(event.activity)}
+        </Txt>
+      ) : null}
+      {showsRoom ? (
+        <View style={styles.roomLine}>
+          <Icon name={event.type === 'onCampus' ? 'place' : 'video'} size={13} color={inkSoft} />
+          <Txt type="footnote" numberOfLines={1} color={inkSoft} style={styles.shrink}>{room}</Txt>
+        </View>
+      ) : null}
+      {shownDue.map((d) => (
+        <Txt key={d.id} type="footnote" numberOfLines={1} color={ink}>
+          <Txt type="footnote" color={ink} style={styles.semibold}>{deadlineKindLabel(d.kind)}: </Txt>
+          {displayTitle(d)}
+        </Txt>
+      ))}
+      {showsStaff ? <Txt type="footnote" numberOfLines={1} color={inkSoft}>{staff}</Txt> : null}
+      {showsChip && chip ? (
+        <View style={styles.chip}>
+          {chip.icon ? <Icon name={chip.icon} size={12} color={chip.color} /> : null}
+          <Txt type="caption" color={chip.color} style={styles.semibold} numberOfLines={1}>{chip.text}</Txt>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * Free time on the day grid, as a quiet grey block in the gap: "1 hour free". Drawn only when
+ * the gap is tall enough to hold its words.
+ */
+export function FreeBlock({ start, end, label, hours, hourHeight, columnWidth }: {
+  start: Date; end: Date; label: string; hours: number[]; hourHeight: number; columnWidth: number;
+}) {
+  const theme = useTheme();
+  const top = ((start.getHours() - hours[0]) * 60 + start.getMinutes()) / 60 * hourHeight;
+  const height = (end.getTime() - start.getTime()) / 3_600_000 * hourHeight;
+  if (height < 26) return null;
+  return (
+    <View
+      pointerEvents="none"
+      style={[styles.free, { top: top + BLOCK_GAP / 2, height: height - BLOCK_GAP, width: columnWidth - BLOCK_GAP - 2, backgroundColor: theme.band }]}
+      accessible
+      accessibilityLabel={`${label}, from ${formatTime(start)}`}
+    >
+      <Txt type="footnote" color={theme.inkTertiary} style={styles.semibold}>{label}</Txt>
+    </View>
+  );
 }
 
 function hourLabel(hour: number): string {
@@ -441,34 +534,46 @@ function hourLabel(hour: number): string {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  desktopOuter: { padding: Space.l },
-  desktopFrame: { borderWidth: 1, borderRadius: Radius.card, overflow: 'hidden' },
-  header: { flexDirection: 'row', paddingVertical: 6 },
-  headerDesktop: { paddingVertical: 0, height: 56, flexShrink: 0 },
-  dayHead: { alignItems: 'center', gap: 1 },
-  dayHeadDesktop: { paddingVertical: 10, gap: 2 },
+  cardSides: { paddingHorizontal: Space.m, paddingTop: Space.xxs },
+  card: { flex: 1, borderRadius: Radius.card + Space.xs, overflow: 'hidden' },
+  macSides: { paddingHorizontal: MAC_SIDE },
+  // No rule under the weekday names: the hour lines below are enough to start the grid.
+  header: { flexDirection: 'row', paddingTop: Space.m, paddingBottom: Space.xs },
+  dayHead: { alignItems: 'center', gap: 2 },
   bold: { fontWeight: '700' },
   semibold: { fontWeight: '600' },
-  gridScroll: { paddingTop: Space.s, paddingBottom: 64 },
-  gridScrollDesktop: { paddingTop: 0, paddingBottom: 0 },
+  tabular: { fontVariant: ['tabular-nums'] },
+  struck: { textDecorationLine: 'line-through' },
+  disc: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  centred: { textAlign: 'center' },
+  // Over the hours, clear of the weekday names.
+  emptyOver: { position: 'absolute', left: 0, right: 0, bottom: 0, top: 56, alignItems: 'center', justifyContent: 'center', padding: Space.xl },
+  emptyCard: { alignItems: 'center', gap: Space.xs, paddingHorizontal: Space.l, paddingVertical: Space.m, borderRadius: Radius.control },
+  gridScroll: { paddingVertical: Space.m },
   gridRow: { flexDirection: 'row' },
-  // Placed like the hour lines, centred on its own line on phone, or tucked below the hour line on desktop.
-  hourLabel: { position: 'absolute', left: 0, right: 0, textAlign: 'right', paddingRight: Space.xs },
-  hourLabelDesktop: { paddingRight: Space.s },
-  block: { zIndex: 1, position: 'absolute', overflow: 'hidden', flexDirection: 'row' },
-  bar: { width: 2.5 },
-  barDesktop: { width: 4 },
-  blockText: { flex: 1, paddingHorizontal: 3, paddingVertical: 2 },
-  blockTextDesktop: { paddingHorizontal: 4, paddingVertical: 2, gap: 1 },
-  corner: { position: 'absolute', top: 1, right: 1 },
-  cornerDesktop: { top: 4, right: 4 },
-  faded: { opacity: 0.5 },
+  // Placed like the hour lines, centred on its own line, so nothing accumulates down the column.
+  hourLabel: { position: 'absolute', left: 0, right: 0, textAlign: 'right', paddingRight: Space.s },
+  hourLine: { position: 'absolute', left: 0, right: 0, height: StyleSheet.hairlineWidth },
+  block: { position: 'absolute', borderRadius: Radius.block, overflow: 'hidden', flexDirection: 'row' },
+  weekText: { flex: 1, alignSelf: 'flex-start', paddingHorizontal: 6, paddingVertical: 5, gap: 1 },
+  dayText: { flex: 1, alignSelf: 'flex-start', paddingHorizontal: Space.m, paddingVertical: Space.s - 1, gap: 1 },
+  roomLine: { flexDirection: 'row', alignItems: 'center', gap: Space.xs },
+  shrink: { flexShrink: 1 },
+  chip: {
+    flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: Space.xxs, marginTop: Space.xxs,
+    backgroundColor: '#FFFFFF', borderRadius: 999, paddingHorizontal: Space.s, paddingVertical: 2,
+  },
+  corner: { position: 'absolute', top: 4, right: 4 },
+  badge: { width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  faded: { opacity: 0.55 },
   // Bottom right, clear of the title: the end of the room is the least a block would lose.
   // Round, but for the corner it shares with the block: that one curves round the block's own
   // corner centre, a point in from its edge.
-  editMark: { position: 'absolute', bottom: 1, right: 1 },
+  editMark: { position: 'absolute', bottom: 2, right: 2, borderRadius: 12, borderBottomRightRadius: concentric(Radius.block, 2) },
+  free: { position: 'absolute', left: BLOCK_GAP / 2 + 1, borderRadius: Radius.block, paddingHorizontal: Space.m, justifyContent: 'center' },
   now: { position: 'absolute', left: 0, right: 0, height: 0 },
   nowAcross: { position: 'absolute', top: -StyleSheet.hairlineWidth / 2, height: StyleSheet.hairlineWidth },
   nowToday: { position: 'absolute', top: -1, height: 2 },
-  nowTime: { position: 'absolute', left: 0, textAlign: 'right', paddingRight: 2, fontWeight: '600' },
+  nowDot: { position: 'absolute', top: -NOW_DOT / 2, width: NOW_DOT, height: NOW_DOT, borderRadius: NOW_DOT / 2 },
+  nowTime: { position: 'absolute', left: 0, width: GUTTER - 2, top: -7, textAlign: 'right', paddingRight: 2, fontWeight: '600' },
 });

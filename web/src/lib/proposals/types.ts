@@ -4,6 +4,7 @@ import type { Scope } from "./courses";
 import type { RosterRow } from "@/lib/roster/parse";
 import type { TimetableChange } from "@/lib/changes/change";
 import type { Heading } from "./heading";
+import type { ScheduleEvent } from "@/lib/schedule/parse";
 
 /// A proposal is whatever the model called a tool to suggest. Discriminated on `kind` so the
 /// panel renders the right thing and `save` calls the right RPC — two proposals that share a
@@ -27,7 +28,24 @@ export type Proposal =
   | { kind: "roster"; scope: Scope; courseKey: string; fileName: string;
       /** How the rows were got: parsed as they stood, or formatted by a model. */
       readBy: string;
+      /** Replace the programme's whole class list, or add these columns to the students
+       *  already on it. Chosen on the panel; replacing is the default unless the list has
+       *  no lab group to replace them with. */
+      mode: "replace" | "add";
+      /** When adding: for a row whose name looks like a saved student's, the administrator's
+       *  answer, keyed by the row's source line — the saved student's name key if it is the
+       *  same person, "" if it is someone new. A row with no answer blocks saving. */
+      matches?: Record<number, string>;
       rows: RosterRow[]; findings: Finding[]; log?: Finding[] }
+  | { kind: "schedule"; scope: Scope; courseKey: string; module: string;
+      /** What each slot is — "Preliminary Design Presentation" — and the class's title on a
+       *  student's timetable. Accepting replaces the team slots saved under it before. */
+      title: string;
+      /** Which class-list grouping the slots are for: "team", or another kind such as
+       *  "sitting_group" — whichever the slots' IDs are on the class list as. Absent is "team". */
+      grouping?: string;
+      fileName: string; readBy: string;
+      events: ScheduleEvent[]; findings: Finding[]; log?: Finding[] }
   | { kind: "change"; scope: Scope;
       /** The class and its dates. Who it is for is `groups`, so this alone can't be saved. */
       change: Omit<TimetableChange, "group">;

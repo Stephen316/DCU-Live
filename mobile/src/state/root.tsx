@@ -1,8 +1,11 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { cohortForCourseKey, decodeProfile, StudentProfile, TimetableAudience } from '../core/profile';
+import { localDateString } from '../core/time';
 import { categoryCode, TimetableCategory } from '../core/timetableEvent';
-import { AllocationRefresh, LabRotationRefresh, ModuleSplitRefresh, ModuleTitleRefresh, TimetableChangeRefresh } from '../data/courseData';
+import {
+  AllocationRefresh, LabRotationRefresh, ModuleSplitRefresh, ModuleTitleRefresh, SubgroupQuestion, TimetableChangeRefresh,
+} from '../data/courseData';
 import { ModuleAbbreviationRefresh } from '../data/abbreviations';
 import { TimetableSource } from '../data/dcuApi';
 import { takeAuthLink } from '../data/authLink';
@@ -22,7 +25,6 @@ export interface ShellConfig {
   key: string;
   programme: TimetableCategory;
   source: TimetableSource;
-  title: string;
   audience: TimetableAudience | null;
   /** Matched to a class list: groups and labs come from it, so there is nothing to choose. */
   groupsAssigned: boolean;
@@ -39,6 +41,13 @@ interface RootState {
   signOut(): void;
   /** Leaves the reset screen a recovery link opened, changed password or not. */
   passwordResetDone(): void;
+  /**
+   * Set when the class list for the picked programme has more than one student with this
+   * student's name: the timetable asks which lab subgroup is theirs.
+   */
+  subgroupQuestion: SubgroupQuestion | null;
+  /** Their answer. `noMatch` leaves the question open, to pick again now or on a later launch. */
+  answerSubgroup(subgroup: string): Promise<'adopted' | 'noMatch'>;
 }
 
 const RootContext = createContext<RootState | null>(null);
@@ -68,7 +77,9 @@ export function RootProvider({ children }: { children: ReactNode }) {
   const [profileRaw, setProfileRaw] = usePrefJSON<unknown>(PrefKey.profile, null);
   const [programme] = usePrefJSON<TimetableCategory | null>(PrefKey.selectedProgramme, null);
   const [triedRaw, setTried] = usePrefJSON<Record<string, number>>(PrefKey.allocationTried, {});
+  const [question, setQuestion] = usePrefJSON<SubgroupQuestion | null>(PrefKey.subgroupQuestion, null);
   const [programmeSaved, setProgrammeSaved] = usePref(PrefKey.programmeSaved);
+  const [lastSeenSent, setLastSeenSent] = usePref(PrefKey.lastSeenSent);
   const profile = useMemo(() => decodeProfile(profileRaw), [profileRaw]);
   /**
    * A confirmation or password-reset link comes back to the website with the session in
@@ -102,7 +113,7 @@ export function RootProvider({ children }: { children: ReactNode }) {
       .completeEmailLink(link.tokens)
       .then((next) => {
         if (cancelled) return;
-        services.user.save(next);
+        services.signedIn(next);
         setUser(next);
         if (link.type === 'recovery') setResetting(true);
       })
@@ -131,7 +142,6 @@ export function RootProvider({ children }: { children: ReactNode }) {
         key: `profile:${JSON.stringify(profile)}:${programme?.identity ?? ''}`,
         programme: { identity: `profile-${profile.group}`, name: 'Year 1 Engineering', categoryTypeIdentity: '' },
         source: services.sourceOverride ?? new ProfileTimetableSource(profile, services.rotationCache, services.dcu),
-        title: 'Year 1 Eng',
         audience: TimetableAudience.forProfile(profile, programme ? categoryCode(programme) : null),
         groupsAssigned: true,
       };
@@ -141,7 +151,6 @@ export function RootProvider({ children }: { children: ReactNode }) {
         key: `programme:${programme.identity}`,
         programme,
         source,
-        title: categoryCode(programme),
         audience: TimetableAudience.forProgramme(categoryCode(programme)),
         groupsAssigned: false,
       };
@@ -177,12 +186,34 @@ export function RootProvider({ children }: { children: ReactNode }) {
     };
   }, [user, programme, programmeSaved, services, setProgrammeSaved]);
 
+  /**
+   * The day the app was last opened goes up with the account, the one measure of whether
+   * students come back. Once a day at most: on launch, sign-in and return to the foreground.
+   */
+  const [foregrounded, setForegrounded] = useState(0);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') setForegrounded((n) => n + 1);
+    });
+    return () => sub.remove();
+  }, []);
+  useEffect(() => {
+    if (!user) return;
+    const today = `${user.id}:${localDateString(new Date())}`;
+    if (lastSeenSent === today) return;
+    services.profiles
+      .touchLastSeen()
+      .then(() => setLastSeenSent(today))
+      // Tried again on the next launch or return; a missed day only undercounts.
+      .catch(() => undefined);
+  }, [user, foregrounded, lastSeenSent, services, setLastSeenSent]);
+
   const refreshing = useRef(false);
   /** What the refresh reads when it runs — it outlives the render that started it. */
-  const latest = useRef({ user, profile, programme, triedRaw });
+  const latest = useRef({ user, profile, programme, triedRaw, question });
   // Declared before the effects that refresh, so it has run by the time they do.
   useEffect(() => {
-    latest.current = { user, profile, programme, triedRaw };
+    latest.current = { user, profile, programme, triedRaw, question };
   });
 
   /**
@@ -192,7 +223,7 @@ export function RootProvider({ children }: { children: ReactNode }) {
    * version fetch when nothing has changed.
    */
   const refreshAllocation = useCallback(async () => {
-    const { user: current, profile: savedProfile, programme: picked, triedRaw: tried } = latest.current;
+    const { user: current, profile: savedProfile, programme: picked, triedRaw: tried, question: asked } = latest.current;
     const store = services.allocations;
     if (refreshing.current || !current || !store) return;
     refreshing.current = true;
@@ -227,8 +258,14 @@ export function RootProvider({ children }: { children: ReactNode }) {
           // list falls back to it rather than to an empty picker.
           setProfileRaw(outcome.profile as StudentProfile);
           setTried(null);
+          setQuestion(null);
+        } else if (outcome.kind === 'ask') {
+          setTried(outcome.tried);
+          setQuestion(outcome.question);
         } else {
           setTried(outcome.tried);
+          // A list corrected since the question was asked has answered it some other way.
+          if (asked && outcome.tried[asked.courseKey] !== asked.version) setQuestion(null);
         }
         return;
       }
@@ -240,7 +277,7 @@ export function RootProvider({ children }: { children: ReactNode }) {
     } finally {
       refreshing.current = false;
     }
-  }, [services, setProfileRaw, setTried]);
+  }, [services, setProfileRaw, setTried, setQuestion]);
 
   // Also on picking a programme, which is when its class list is first worth asking about.
   useEffect(() => {
@@ -281,7 +318,7 @@ export function RootProvider({ children }: { children: ReactNode }) {
 
   const signedIn = useCallback(
     (next: AuthenticatedUser) => {
-      services.user.save(next);
+      services.signedIn(next);
       setUser(next);
     },
     [services],
@@ -289,9 +326,26 @@ export function RootProvider({ children }: { children: ReactNode }) {
 
   const passwordResetDone = useCallback(() => setResetting(false), []);
 
+  // Only while the student is on the programme whose list asked: a profile, or another
+  // programme picked since, makes the question moot.
+  const pickedCourse = programme ? TimetableAudience.forProgramme(categoryCode(programme))?.courseKey : undefined;
+  const subgroupQuestion = flow === 'shell' && !profile && question && question.courseKey === pickedCourse ? question : null;
+
+  const answerSubgroup = useCallback(async (subgroup: string): Promise<'adopted' | 'noMatch'> => {
+    const store = services.allocations;
+    if (!user || !store || !subgroupQuestion) return 'noMatch';
+    const outcome = await AllocationRefresh.answer(userEmail(user)?.displayName ?? '', subgroupQuestion, subgroup, store);
+    if (outcome.kind === 'adopted') {
+      setProfileRaw(outcome.profile);
+      setTried(null);
+      setQuestion(null);
+    }
+    return outcome.kind;
+  }, [services, user, subgroupQuestion, setProfileRaw, setTried, setQuestion]);
+
   const value = useMemo<RootState>(
-    () => ({ flow, user, shell, model, notice, signedIn, signOut, passwordResetDone }),
-    [flow, user, shell, model, notice, signedIn, signOut, passwordResetDone],
+    () => ({ flow, user, shell, model, notice, signedIn, signOut, passwordResetDone, subgroupQuestion, answerSubgroup }),
+    [flow, user, shell, model, notice, signedIn, signOut, passwordResetDone, subgroupQuestion, answerSubgroup],
   );
   return <RootContext.Provider value={value}>{children}</RootContext.Provider>;
 }

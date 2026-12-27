@@ -1,78 +1,23 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { Children, createContext, isValidElement, ReactNode, useContext, useEffect, useRef, useState } from 'react';
+import { Children, createContext, isValidElement, ReactNode, Ref, useContext, useEffect, useRef, useState } from 'react';
 import {
-  AccessibilityInfo, ActivityIndicator, Animated, ColorValue, Easing, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleProp, StyleSheet, Switch,
+  AccessibilityInfo, ActivityIndicator, Animated, ColorValue, Easing, Platform, Pressable, RefreshControl, ScrollView, StyleProp, StyleSheet, Switch,
   Text, TextProps, TextStyle, View, ViewStyle, useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CardInset, concentric, Desktop, MIN_TARGET, Radius, Space, Type, useTheme } from './theme';
+import { CardInset, concentric, Desktop, elevation, MIN_TARGET, Radius, screenCorner, Space, Type, useTheme, withAlpha } from './theme';
+import { IconName, ICONS } from './iconNames';
+import { Ionicons } from './Ionicons';
+import { withShinyPlus } from './PlusWord';
+import { choiceKeys, spaceKey } from './accessibility';
+import { AccessibleModal } from './AccessibleModal';
+
+export type { IconName } from './iconNames';
 
 // MARK: - Icons
 
-/**
- * The app's symbol vocabulary, named for what it means. Mapped onto Ionicons, standing in
- * for the SF Symbols the iOS app used.
- */
-const ICONS = {
-  calendar: 'calendar-outline',
-  list: 'list-outline',
-  checklist: 'list',
-  alert: 'alert-circle',
-  warning: 'warning',
-  assignment: 'document-text-outline',
-  labReport: 'flask-outline',
-  quiz: 'clipboard-outline',
-  exam: 'school-outline',
-  presentation: 'people-outline',
-  other: 'calendar-clear-outline',
-  test: 'clipboard-outline',
-  moved: 'arrow-redo-outline',
-  person: 'person-outline',
-  account: 'person-circle-outline',
-  bell: 'notifications-outline',
-  more: 'ellipsis-horizontal-circle-outline',
-  back: 'chevron-back',
-  forward: 'chevron-forward',
-  dropdown: 'chevron-down',
-  place: 'location-outline',
-  video: 'videocam-outline',
-  undo: 'arrow-undo-outline',
-  add: 'add-circle-outline',
-  flag: 'flag-outline',
-  hide: 'eye-off-outline',
-  show: 'eye-outline',
-  copy: 'copy-outline',
-  check: 'checkmark',
-  unconfirmed: 'help-circle-outline',
-  confirmed: 'ribbon',
-  report: 'chatbubble-ellipses',
-  reportOutline: 'chatbubble-ellipses-outline',
-  cancelled: 'close-circle',
-  running: 'checkmark-circle',
-  runningOutline: 'checkmark-circle-outline',
-  search: 'search',
-  signOut: 'log-out-outline',
-  swap: 'swap-horizontal-outline',
-  idCard: 'id-card-outline',
-  offline: 'cloud-offline-outline',
-  remove: 'remove-circle-outline',
-  done: 'checkmark-done-circle',
-  delete: 'trash-outline',
-  edit: 'create-outline',
-  close: 'close',
-  arrowUp: 'arrow-up',
-  arrowDown: 'arrow-down',
-  arrowLeft: 'arrow-back',
-  journal: 'journal-outline',
-  clock: 'time-outline',
-  export: 'share-outline',
-} as const;
-
-export type IconName = keyof typeof ICONS;
-
 export function Icon({ name, size = 18, color }: { name: IconName; size?: number; color?: ColorValue }) {
   const theme = useTheme();
-  return <Ionicons name={ICONS[name]} size={size} color={color ?? theme.ink} />;
+  return <Ionicons name={ICONS[name]} size={size} color={color ?? theme.ink} aria-hidden accessibilityElementsHidden importantForAccessibility="no" />;
 }
 
 // MARK: - Text
@@ -80,10 +25,10 @@ export function Icon({ name, size = 18, color }: { name: IconName; size?: number
 type TypeStyle = keyof typeof Type;
 
 export function Txt({
-  type = 'body', color, style, ...rest
-}: TextProps & { type?: TypeStyle; color?: string; style?: StyleProp<TextStyle> }) {
+  type = 'body', color, style, ref, ...rest
+}: TextProps & { type?: TypeStyle; color?: string; style?: StyleProp<TextStyle>; ref?: Ref<Text> }) {
   const theme = useTheme();
-  return <Text {...rest} style={[Type[type], { color: color ?? theme.ink }, style]} />;
+  return <Text ref={ref} {...rest} style={[Type[type], { color: color ?? theme.ink }, style]} />;
 }
 
 /** An icon and its words, as one line — SwiftUI's `Label`. */
@@ -136,7 +81,7 @@ export function AdaptiveStack({ children, gap = Space.s, style }: { children: Re
 
 /** A grouped list on the app's canvas. */
 export function ListScroll({
-  children, refreshing, onRefresh, contentStyle, footer, onDragChange,
+  children, refreshing, onRefresh, contentStyle, footer, onDragChange, scrollRef, onViewport,
 }: {
   children: ReactNode;
   refreshing?: boolean;
@@ -146,12 +91,27 @@ export function ListScroll({
   footer?: ReactNode;
   /** A finger on the list and off it again — the tutorial hides its card meanwhile. */
   onDragChange?: (dragging: boolean) => void;
+  /** For scrolling the list to a row of its own accord. */
+  scrollRef?: Ref<ScrollView>;
+  /** The part of the list on screen — how far it's scrolled, and how tall the view is. */
+  onViewport?: (offsetY: number, height: number) => void;
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const viewport = useRef({ offsetY: 0, height: 0 });
   return (
     <View style={[styles.fill, { backgroundColor: theme.canvas }]}>
       <ScrollView
+        ref={scrollRef}
+        onLayout={onViewport && ((e) => {
+          viewport.current.height = e.nativeEvent.layout.height;
+          onViewport(viewport.current.offsetY, viewport.current.height);
+        })}
+        onScroll={onViewport && ((e) => {
+          viewport.current.offsetY = e.nativeEvent.contentOffset.y;
+          onViewport(viewport.current.offsetY, viewport.current.height);
+        })}
+        scrollEventThrottle={onViewport ? 32 : undefined}
         style={styles.fill}
         contentContainerStyle={[styles.listContent, styles.readable, { paddingBottom: Space.xxl + (footer ? 0 : insets.bottom) }, contentStyle]}
         keyboardShouldPersistTaps="handled"
@@ -167,32 +127,36 @@ export function ListScroll({
 }
 
 /**
- * A group of rows on the slate surface with slate hairlines, and optional words above and
- * below. `bare` puts the rows straight on the canvas — an introduction, or a button that
+ * A group of rows on a white card (Notra's: a soft shadow on light, a hairline border on
+ * dark), with hairlines between them and optional words above and below. `bare` puts the rows straight on the canvas — an introduction, or a button that
  * stands on its own.
  */
 export function Section({
   header, footer, children, bare,
 }: { header?: string; footer?: ReactNode; children?: ReactNode; bare?: boolean }) {
   const theme = useTheme();
+  const outerCorner = useContext(ButtonCorner);
   const rows = Children.toArray(children);
   if (rows.length === 0 && !header && !footer) return null;
   return (
     <View style={styles.section}>
       {header ? (
         <Txt type="footnote" color={theme.inkSecondary} style={styles.sectionHeader} accessibilityRole="header">
-          {header.toUpperCase()}
+          {header}
         </Txt>
       ) : null}
       {rows.length > 0 ? (
-        <View style={bare ? undefined : [styles.card, { backgroundColor: theme.surface }]}>
-          {rows.map((row, i) => (
-            <View key={isValidElement(row) && row.key != null ? row.key : i}>
-              {i > 0 && !bare ? <View style={[styles.hairline, { backgroundColor: theme.separator }]} /> : null}
-              {row}
-            </View>
-          ))}
-        </View>
+        // A bare section's buttons stand where a card would, so they curve as the cards round them do.
+        <ButtonCorner.Provider value={bare ? Radius.card : outerCorner}>
+          <View style={bare ? undefined : [styles.card, { backgroundColor: theme.surface }, elevation(theme)]}>
+            {rows.map((row, i) => (
+              <View key={isValidElement(row) && row.key != null ? row.key : i}>
+                {i > 0 && !bare ? <View style={[styles.hairline, { backgroundColor: theme.separator }]} /> : null}
+                {row}
+              </View>
+            ))}
+          </View>
+        </ButtonCorner.Provider>
       ) : null}
       {footer ? (
         typeof footer === 'string' ? (
@@ -233,19 +197,90 @@ export function Row({
   );
 }
 
-/** A tappable row that reads as an action: accent (or destructive) text, optional icon. */
+/**
+ * A tappable row that reads as an action. With an icon, as Notra lists its settings: the icon
+ * in a tinted rounded square, the words in ink, and a chevron when it opens somewhere else.
+ * Without one, the words alone in the accent, as a link. Destructive rows are red either way.
+ */
 export function ActionRow({
-  title, icon, onPress, destructive, disabled, busy,
-}: { title: string; icon?: IconName; onPress: () => void; destructive?: boolean; disabled?: boolean; busy?: boolean }) {
+  title, icon, onPress, destructive, disabled, busy, tint, chevron, detail,
+}: {
+  title: string;
+  icon?: IconName;
+  onPress: () => void;
+  destructive?: boolean;
+  disabled?: boolean;
+  busy?: boolean;
+  /** The icon's colour, when it isn't the accent: green for "done", say. */
+  tint?: string;
+  /** Opens a page or a sheet, rather than doing the thing there and then. */
+  chevron?: boolean;
+  /** A value on the right, such as the alert time chosen. */
+  detail?: string;
+}) {
   const theme = useTheme();
-  const color = destructive ? theme.destructive : theme.accent;
+  const color = destructive ? theme.destructive : tint ?? theme.accent;
   return (
-    <Row onPress={onPress} disabled={disabled || busy} accessibilityLabel={title}>
+    <Row onPress={onPress} disabled={disabled || busy} accessibilityLabel={detail ? `${title}, ${detail}` : title}>
       <View style={styles.rowLine}>
-        {icon ? <Label icon={icon} text={title} color={color} /> : <Txt color={color}>{title}</Txt>}
-        {busy ? <ActivityIndicator color={theme.inkSecondary} /> : null}
+        {icon ? (
+          <View style={styles.actionLead}>
+            <View style={[styles.iconTile, { backgroundColor: withAlpha(color, theme.scheme === 'dark' ? 0.2 : 0.12) }]}>
+              <Icon name={icon} size={17} color={color} />
+            </View>
+            <Txt color={destructive ? theme.destructive : theme.ink} style={styles.flexText}>{title}</Txt>
+          </View>
+        ) : (
+          <Txt color={color} style={styles.flexText}>{title}</Txt>
+        )}
+        {busy ? (
+          <ActivityIndicator color={theme.inkSecondary} />
+        ) : detail || chevron ? (
+          <View style={styles.actionTrail}>
+            {detail ? <Txt type="subheadline" color={theme.inkSecondary}>{detail}</Txt> : null}
+            {chevron ? <Icon name="forward" size={16} color={theme.inkTertiary} /> : null}
+          </View>
+        ) : null}
       </View>
     </Row>
+  );
+}
+
+/** A person or a module as a round badge: initials in white on a colour. */
+export function Avatar({ text, color, size = 32 }: { text: string; color: string; size?: number }) {
+  return (
+    <View
+      style={[styles.avatar, { width: size, height: size, borderRadius: size / 2, backgroundColor: color }]}
+      importantForAccessibility="no-hide-descendants"
+      accessibilityElementsHidden
+    >
+      <Text style={[styles.avatarText, { fontSize: size * 0.38 }]} allowFontScaling={false}>{text}</Text>
+    </View>
+  );
+}
+
+/**
+ * A tab's title bar, the same on every tab: the title centred and bold, an optional line under
+ * it, and a control either side. It sits on the canvas with no rule beneath, as Notra's pages
+ * open; the cards below are what set the content apart.
+ */
+export function ScreenHeader({
+  title, subtitle, left, right,
+}: { title: string; subtitle?: ReactNode; left?: ReactNode; right?: ReactNode }) {
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[styles.screenHeader, { paddingTop: insets.top + Space.xs, backgroundColor: theme.canvas }]}>
+      <View style={styles.screenHeaderSide}>{left}</View>
+      <View style={styles.screenHeaderTitle}>
+        <Txt type="title3" numberOfLines={1} style={styles.bold} accessibilityRole="header"
+          {...(Platform.OS === 'web' ? { tabIndex: -1, dataSet: { screenHeading: '' } } : {})}>{title}</Txt>
+        {typeof subtitle === 'string' ? (
+          <Txt type="footnote" color={theme.inkSecondary} numberOfLines={1}>{subtitle}</Txt>
+        ) : subtitle ?? null}
+      </View>
+      <View style={[styles.screenHeaderSide, styles.screenHeaderRight]}>{right}</View>
+    </View>
   );
 }
 
@@ -262,23 +297,71 @@ export function LabeledRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function ToggleRow({ value, onChange, children }: { value: boolean; onChange: (value: boolean) => void; children: ReactNode }) {
-  const theme = useTheme();
+export function ToggleRow({ value, onChange, label }: { value: boolean; onChange: (value: boolean) => void; label: string }) {
   return (
     <Row>
       <View style={styles.rowLine}>
-        <View style={styles.fill}>{children}</View>
-        <Switch
-          value={value}
-          onValueChange={onChange}
-          // Accent, not system green: green means "confirmed" everywhere else in the app.
-          trackColor={{ true: theme.accent, false: theme.raised }}
-          // White thumbs everywhere, as iOS draws them; Android and the web tint theirs otherwise.
-          thumbColor={Platform.OS === 'ios' ? undefined : '#FFFFFF'}
-          {...(Platform.OS === 'web' ? { activeThumbColor: '#FFFFFF' } : {})}
-        />
+        <View style={styles.fill} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><Txt>{label}</Txt></View>
+        <AppSwitch value={value} onValueChange={onChange} accessibilityLabel={label} />
       </View>
     </Row>
+  );
+}
+
+const SWITCH = { width: 51, height: 31, thumb: 27 };
+const SWITCH_INSET = (SWITCH.height - SWITCH.thumb) / 2;
+
+/**
+ * The app's on/off switch: accent when on — not system green, which means "confirmed"
+ * everywhere else here — with a white knob, as iOS draws it. The browser's own switch is a
+ * thin Material track with the knob hanging over its ends, so the web build draws this one
+ * itself; the phone keeps its native switch.
+ */
+export function AppSwitch({
+  value, onValueChange, accessibilityLabel,
+}: { value: boolean; onValueChange: (value: boolean) => void; accessibilityLabel?: string }) {
+  const theme = useTheme();
+  const reduceMotion = useReduceMotion();
+  const [on] = useState(() => new Animated.Value(value ? 1 : 0));
+  useEffect(() => {
+    Animated.timing(on, {
+      toValue: value ? 1 : 0, duration: reduceMotion ? 0 : 180, easing: Easing.out(Easing.quad), useNativeDriver: false,
+    }).start();
+  }, [on, value, reduceMotion]);
+  if (Platform.OS !== 'web') {
+    return (
+      <Switch
+        value={value}
+        onValueChange={onValueChange}
+        accessibilityLabel={accessibilityLabel}
+        trackColor={{ true: theme.accent, false: theme.raised }}
+        thumbColor={Platform.OS === 'ios' ? undefined : '#FFFFFF'}
+      />
+    );
+  }
+  return (
+    <Pressable
+      onPress={() => onValueChange(!value)}
+      {...spaceKey(() => onValueChange(!value))}
+      accessibilityRole="switch"
+      aria-checked={value}
+      accessibilityLabel={accessibilityLabel}
+      hitSlop={8}
+    >
+      <Animated.View
+        style={[
+          styles.switchTrack,
+          { backgroundColor: on.interpolate({ inputRange: [0, 1], outputRange: [theme.raised, theme.accent] }) },
+        ]}
+      >
+        <Animated.View
+          style={[
+            styles.switchThumb,
+            { transform: [{ translateX: on.interpolate({ inputRange: [0, 1], outputRange: [0, SWITCH.width - SWITCH.thumb - 2 * SWITCH_INSET] }) }] },
+          ]}
+        />
+      </Animated.View>
+    </Pressable>
   );
 }
 
@@ -300,7 +383,7 @@ const ButtonCorner = createContext<number>(Radius.control);
  * sheets have it; on a square screen, a dialog's, drawn round the controls inside.
  */
 function trayRadius(bottomInset: number): number {
-  return bottomInset > 0 ? Radius.panel : Radius.dialog;
+  return screenCorner(bottomInset) || Radius.dialog;
 }
 
 /** What sits `Space.xl` inside a tray — its buttons and lists — curving round the tray's corners. */
@@ -328,7 +411,7 @@ export function PrimaryButton({
       ]}
     >
       {busy ? <ActivityIndicator size="small" color={fg} /> : null}
-      <Txt type="headline" color={fg} style={styles.centerText}>{title}</Txt>
+      <Txt type="headline" color={fg} style={styles.centerText}>{withShinyPlus(title, 'onFill')}</Txt>
     </Pressable>
   );
 }
@@ -354,14 +437,14 @@ export function SecondaryButton({ title, onPress, disabled }: { title: string; o
  * A small inline action inside a row, such as "This is right" on a deadline. The chip is
  * sized to its words; the hit area is padded out to 44pt so a thumb can find it.
  */
-export function InlineAction({ title, onPress, tint, disabled }: { title: string; onPress: () => void; tint?: string; disabled?: boolean }) {
+export function InlineAction({ title, onPress, tint, disabled, label }: { title: string; onPress: () => void; tint?: string; disabled?: boolean; label?: string }) {
   const theme = useTheme();
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityLabel={title}
+      accessibilityLabel={label ?? title}
       hitSlop={{ top: 8, bottom: 8 }}
       style={({ pressed }) => [styles.inlineTarget, { opacity: pressed ? 0.6 : disabled ? 0.4 : 1 }]}
     >
@@ -372,12 +455,53 @@ export function InlineAction({ title, onPress, tint, disabled }: { title: string
   );
 }
 
-/** A plain text button for a header bar: "Done", "Cancel". */
-export function BarButton({ title, onPress, disabled, bold }: { title: string; onPress: () => void; disabled?: boolean; bold?: boolean }) {
+/**
+ * A plain text button for a header bar: "Done", "Cancel". `dimmed` looks like `disabled` but
+ * still takes the press, so a form can say then what's missing rather than nagging beforehand.
+ */
+export function BarButton({
+  title, onPress, disabled, dimmed, bold,
+}: { title: string; onPress: () => void; disabled?: boolean; dimmed?: boolean; bold?: boolean }) {
   const theme = useTheme();
   return (
-    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" hitSlop={10} style={styles.barButton}>
-      <Txt color={theme.accent} style={[bold && styles.semibold, disabled && styles.disabled]}>{title}</Txt>
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !!disabled }}
+      hitSlop={10}
+      style={styles.barButton}
+    >
+      <Txt color={theme.accent} style={[bold && styles.semibold, (disabled || dimmed) && styles.disabled]}>{title}</Txt>
+    </Pressable>
+  );
+}
+
+/**
+ * A small capsule for a header: "Edit" on a tinted pill, or filled violet while it's the thing
+ * to press next ("Done"). An icon-only one is a circle, as the + for a new deadline is.
+ */
+export function PillButton({
+  title, icon, onPress, filled, disabled, label,
+}: { title?: string; icon?: IconName; onPress: () => void; filled?: boolean; disabled?: boolean; label?: string }) {
+  const theme = useTheme();
+  const ink = filled ? theme.onAccent : theme.accent;
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label ?? title}
+      accessibilityState={{ disabled: !!disabled }}
+      hitSlop={8}
+      style={({ pressed }) => [
+        styles.pillButton,
+        !title && styles.pillRound,
+        { backgroundColor: filled ? theme.accent : withAlpha(theme.accent, theme.scheme === 'dark' ? 0.2 : 0.1), opacity: disabled ? 0.4 : pressed ? 0.7 : 1 },
+      ]}
+    >
+      {icon ? <Icon name={icon} size={title ? 15 : 20} color={ink} /> : null}
+      {title ? <Txt type="subheadline" color={ink} style={styles.semibold}>{title}</Txt> : null}
     </Pressable>
   );
 }
@@ -403,8 +527,8 @@ export function IconButton({
 // MARK: - Controls
 
 /**
- * A segmented control, for a few mutually exclusive choices — drawn as the tab bar is: an
- * accent outline around the chosen segment that slides to the next one.
+ * A segmented control, for a few mutually exclusive choices — drawn as the tab bar and the
+ * Pending / Completed pills are: a violet pill behind the chosen segment, sliding to the next.
  */
 export function Segmented<T extends string>({
   options, value, onChange, label,
@@ -427,12 +551,9 @@ export function Segmented<T extends string>({
     Animated.timing(offset, { toValue: target, duration: 180, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
   }, [index, segmentWidth, offset]);
 
-  // As the tab bar: white reads on the dark canvas, but would vanish on Solarized Light's cream.
-  const selectedInk = theme.scheme === 'dark' ? '#FFFFFF' : theme.ink;
-
   return (
     <View
-      style={styles.segmented}
+      style={[styles.segmented, { backgroundColor: theme.raised }]}
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
       accessibilityRole="radiogroup"
       accessibilityLabel={label}
@@ -440,7 +561,7 @@ export function Segmented<T extends string>({
       {segmentWidth > 0 ? (
         <Animated.View
           pointerEvents="none"
-          style={[styles.segmentOutline, { width: segmentWidth, borderColor: theme.accent, transform: [{ translateX: offset }] }]}
+          style={[styles.segmentPill, { width: segmentWidth, backgroundColor: theme.accent, transform: [{ translateX: offset }] }]}
         />
       ) : null}
       {options.map((option) => {
@@ -450,10 +571,12 @@ export function Segmented<T extends string>({
             key={option.value}
             onPress={() => onChange(option.value)}
             accessibilityRole="radio"
-            accessibilityState={{ selected }}
+            {...choiceKeys(selected)}
+            aria-checked={selected}
+            accessibilityState={{ checked: selected }}
             style={({ pressed }) => [styles.segment, { opacity: pressed ? 0.6 : 1 }]}
           >
-            <Txt type="subheadline" color={selected ? selectedInk : theme.inkSecondary} style={selected ? styles.semibold : undefined}>
+            <Txt type="subheadline" color={selected ? theme.onAccent : theme.inkSecondary} style={selected ? styles.semibold : undefined}>
               {option.label}
             </Txt>
           </Pressable>
@@ -558,6 +681,15 @@ export function EmptyState({
 
 // MARK: - Sheets
 
+export const dialogHeading = Platform.OS === 'web' ? { tabIndex: -1 as const, dataSet: { dialogHeading: '' } } : {};
+export const dialogBackdrop = {
+  accessible: false,
+  'aria-hidden': true as const,
+  accessibilityElementsHidden: true,
+  importantForAccessibility: 'no-hide-descendants' as const,
+  tabIndex: -1 as const,
+};
+
 /**
  * A full sheet with its own header bar — "Your groups", "Account". A page sheet on iOS,
  * full screen elsewhere.
@@ -583,7 +715,7 @@ export function Sheet({
     <>
       <View style={[styles.sheetBar, { borderBottomColor: theme.separator }]}>
         <View style={styles.sheetBarSide}>{left}</View>
-        <Txt type="headline" numberOfLines={1} style={styles.sheetTitle} accessibilityRole="header">{title}</Txt>
+        <Txt type="headline" numberOfLines={1} style={styles.sheetTitle} accessibilityRole="header" {...dialogHeading}>{title}</Txt>
         <View style={[styles.sheetBarSide, styles.sheetBarRight]}>{right}</View>
       </View>
       {children}
@@ -592,33 +724,35 @@ export function Sheet({
   // A desktop window: a panel over the dimmed app, as a Mac app's sheet sits over its window.
   if (wide && Platform.OS === 'web') {
     return (
-      <Modal visible={visible} transparent animationType="fade" onRequestClose={() => dismissable && onClose()} onDismiss={onDismissed}>
+      <AccessibleModal label={title} visible={visible} transparent animationType="fade" onRequestClose={() => dismissable && onClose()} onDismiss={onDismissed}>
         <View style={[styles.scrim, styles.centred]}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => dismissable && onClose()} accessibilityLabel="Close" />
-          <View style={[styles.panel, { backgroundColor: theme.canvas, borderColor: theme.separator }]}>{content}</View>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => dismissable && onClose()} {...dialogBackdrop} />
+          <View accessibilityViewIsModal style={[styles.panel, { backgroundColor: theme.canvas, borderColor: theme.separator }]}>{content}</View>
         </View>
-      </Modal>
+      </AccessibleModal>
     );
   }
   return (
-    <Modal
+    <AccessibleModal
+      label={title}
       visible={visible}
       animationType="slide"
       presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
       onRequestClose={() => dismissable && onClose()}
       onDismiss={onDismissed}
     >
-      <View style={[styles.fill, { backgroundColor: theme.canvas, paddingTop: Platform.OS === 'ios' ? 0 : insets.top }]}>
+      <View accessibilityViewIsModal style={[styles.fill, { backgroundColor: theme.canvas, paddingTop: Platform.OS === 'ios' ? 0 : insets.top }]}>
         {content}
       </View>
-    </Modal>
+    </AccessibleModal>
   );
 }
 
 /** A card that rises from the bottom over a dimmed screen: questions and short choices. */
 export function BottomCard({
-  visible, onClose, children, dismissable = true, onDismissed,
+  title, visible, onClose, children, dismissable = true, onDismissed,
 }: {
+  title: string;
   visible: boolean;
   onClose: () => void;
   children: ReactNode;
@@ -631,10 +765,11 @@ export function BottomCard({
   // In a desktop window the card is a dialog in the middle, not a tray at the far bottom.
   const wide = useWide();
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={() => dismissable && onClose()} onDismiss={onDismissed}>
+    <AccessibleModal label={title} visible={visible} transparent animationType="fade" onRequestClose={() => dismissable && onClose()} onDismiss={onDismissed}>
       <View style={[styles.scrim, wide && styles.centred]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={() => dismissable && onClose()} accessibilityLabel="Close" />
+        <Pressable style={StyleSheet.absoluteFill} onPress={() => dismissable && onClose()} {...dialogBackdrop} />
         <View
+          accessibilityViewIsModal
           style={[
             styles.bottomCard,
             {
@@ -651,7 +786,7 @@ export function BottomCard({
           </ButtonCorner.Provider>
         </View>
       </View>
-    </Modal>
+    </AccessibleModal>
   );
 }
 
@@ -675,10 +810,10 @@ export function ConfirmSheet({
 }) {
   const theme = useTheme();
   return (
-    <BottomCard visible={visible} onClose={onClose}>
+    <BottomCard title={title} visible={visible} onClose={onClose}>
       <View style={styles.confirmBody}>
         <Icon name={icon} size={30} color={tint} />
-        <Txt type="headline" style={styles.centerText}>{title}</Txt>
+        <Txt type="headline" style={styles.centerText} accessibilityRole="header" {...dialogHeading}>{title}</Txt>
         <Txt type="subheadline" color={theme.inkSecondary} style={styles.centerText}>{message}</Txt>
       </View>
       <View style={styles.buttonStack}>
@@ -727,10 +862,10 @@ export function ActionSheet({
     }
   };
   return (
-    <BottomCard visible={visible} onClose={onClose} onDismissed={runPending}>
+    <BottomCard title={title ?? "Choose an action"} visible={visible} onClose={onClose} onDismissed={runPending}>
       {title || message ? (
         <View style={styles.actionHeader}>
-          {title ? <Txt type="headline" style={styles.centerText}>{title}</Txt> : null}
+          {title ? <Txt type="headline" style={styles.centerText} accessibilityRole="header" {...dialogHeading}>{title}</Txt> : null}
           {message ? <Txt type="footnote" color={theme.inkSecondary} style={styles.centerText}>{message}</Txt> : null}
         </View>
       ) : null}
@@ -771,12 +906,17 @@ export const styles = StyleSheet.create({
   // A card's worth of air between groups, so each heading reads as starting the next one.
   section: { marginHorizontal: Space.l, marginTop: Space.xl },
   // In line with the text in the card below: `CardInset.x` from its edge.
-  sectionHeader: { marginBottom: Space.xs + 2, marginHorizontal: CardInset.x },
+  sectionHeader: { marginBottom: Space.xs + 2, marginHorizontal: CardInset.x, fontWeight: '600' },
   sectionFooter: { marginTop: Space.xs + 2, marginHorizontal: CardInset.x },
   card: { borderRadius: Radius.card, overflow: 'hidden' },
   hairline: { height: StyleSheet.hairlineWidth, marginLeft: CardInset.x },
   row: { minHeight: MIN_TARGET, paddingHorizontal: CardInset.x, paddingVertical: CardInset.y, justifyContent: 'center' },
   rowLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Space.s },
+  switchTrack: { width: SWITCH.width, height: SWITCH.height, borderRadius: SWITCH.height / 2, padding: SWITCH_INSET },
+  switchThumb: {
+    width: SWITCH.thumb, height: SWITCH.thumb, borderRadius: SWITCH.thumb / 2, backgroundColor: '#FFFFFF',
+    boxShadow: '0 2px 4px rgba(0, 0, 0, 0.2)',
+  },
   labeled: { flexDirection: 'row', justifyContent: 'space-between', gap: Space.m, flexWrap: 'wrap' },
   labeledValue: { flexShrink: 1, textAlign: 'right' },
   disabled: { opacity: 0.4 },
@@ -791,11 +931,23 @@ export const styles = StyleSheet.create({
   deadlineMark: { alignItems: 'center', justifyContent: 'center' },
   deadlineMarkText: { color: '#FFFFFF', fontWeight: '800', textAlign: 'center' },
   semibold: { fontWeight: '600' },
+  bold: { fontWeight: '700' },
+  pillButton: { flexDirection: 'row', alignItems: 'center', gap: Space.xs, minHeight: 34, paddingHorizontal: Space.m, borderRadius: 999, marginHorizontal: Space.xs },
+  pillRound: { width: 36, height: 36, paddingHorizontal: 0, justifyContent: 'center' },
+  actionLead: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: Space.m },
+  actionTrail: { flexDirection: 'row', alignItems: 'center', gap: Space.xs },
+  iconTile: { width: 30, height: 30, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  avatar: { alignItems: 'center', justifyContent: 'center' },
+  avatarText: { color: '#FFFFFF', fontWeight: '700' },
+  screenHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: Space.s, paddingBottom: Space.s, minHeight: 52 },
+  screenHeaderSide: { flex: 1, flexDirection: 'row', alignItems: 'center' },
+  screenHeaderRight: { justifyContent: 'flex-end' },
+  screenHeaderTitle: { flexShrink: 1, maxWidth: '64%', alignItems: 'center' },
   barButton: { minHeight: MIN_TARGET, justifyContent: 'center', paddingHorizontal: Space.xs },
   iconButton: { minWidth: MIN_TARGET, minHeight: MIN_TARGET, alignItems: 'center', justifyContent: 'center' },
-  segmented: { flexDirection: 'row' },
-  segment: { flex: 1, minHeight: MIN_TARGET, alignItems: 'center', justifyContent: 'center', paddingHorizontal: Space.s },
-  segmentOutline: { position: 'absolute', top: 0, bottom: 0, left: 0, borderWidth: 1, borderRadius: Radius.control },
+  segmented: { flexDirection: 'row', borderRadius: 999, padding: 3 },
+  segment: { flex: 1, minHeight: MIN_TARGET - 6, alignItems: 'center', justifyContent: 'center', paddingHorizontal: Space.s },
+  segmentPill: { position: 'absolute', top: 3, bottom: 3, left: 3, borderRadius: 999 },
   spinner: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: Space.s, padding: Space.xl },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: Space.s, padding: Space.xxl },
   emptyAction: { marginTop: Space.m },

@@ -102,6 +102,20 @@ describe('Supabase requests', () => {
     expect(list[0]).toMatchObject({ id: 'd1', kind: 'quiz', isMine: true, submitterID: '', due: utc(2026, 9, 25, 9) });
   });
 
+  test('past deadlines are asked for between the fortnight floor and today, most recent first', async () => {
+    const { calls, fn } = fakeFetch(() => ({ body: [] }));
+    await new SupabaseDeadlineStore(await signedInREST(fn)).pastDeadlinesForModules(['CA106']);
+    const params = new URL(calls[0].url).searchParams;
+    expect(calls[0].url).toContain('/rest/v1/module_deadlines_public?');
+    const [from, before] = params.getAll('due_at');
+    expect(from).toMatch(/^gte\.\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+    expect(before).toMatch(/^lt\.\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+    const days = (Date.parse(before.slice(3)) - Date.parse(from.slice(4))) / 86_400_000;
+    expect(days).toBeGreaterThan(13);
+    expect(days).toBeLessThanOrEqual(14);
+    expect(params.get('order')).toBe('due_at.desc');
+  });
+
   test('a deadline is written to the table with its submitter', async () => {
     const { calls, fn } = fakeFetch(() => ({ status: 201 }));
     const d = makeDeadline({ id: 'd1', moduleKey: 'CA106', atGroupKey: 'g', title: 'Quiz', due: utc(2026, 9, 25, 9), kind: 'quiz', submitterID: 'user-1' });
@@ -141,15 +155,19 @@ describe('Supabase requests', () => {
     const { calls, fn } = fakeFetch(() => ({ body: [{
       id: 'd1', module_key: 'CA106', at_group_key: null, title: 'Quiz', due_at: '2026-09-25T09:00:00+00:00', kind: 'quiz',
       is_mine: false, submitted_at: '2026-09-20T09:00:00+00:00', status: 'verified', edited_at: '2026-09-21T10:00:00+00:00', my_label: 'memory quiz', grade_weight: 20,
+      details: 'Upload to Loop', details_edited_at: '2026-09-22T08:00:00+00:00',
     }, {
       id: 'd2', module_key: 'CA106', at_group_key: null, title: 'Lab', due_at: '2026-09-26T09:00:00+00:00', kind: 'labReport',
       is_mine: false, submitted_at: '2026-09-20T09:00:00+00:00', status: 'pending', edited_at: null, my_label: null,
     }] }));
     const list = await new SupabaseDeadlineStore(await signedInREST(fn)).deadlinesForModule('CA106');
-    expect(query(calls[0].url).select).toBe('id,module_key,at_group_key,title,due_at,kind,is_mine,submitted_at,status,edited_at,my_label,grade_weight');
-    expect(list[0]).toMatchObject({ status: 'verified', editedAt: utc(2026, 9, 21, 10), myLabel: 'memory quiz', gradeWeight: 20 });
-    // No weight from the server is no weight: not graded, never a guess.
-    expect(list[1]).toMatchObject({ status: 'pending', editedAt: null, myLabel: null, gradeWeight: 0 });
+    expect(query(calls[0].url).select).toBe('id,module_key,at_group_key,title,due_at,kind,is_mine,submitted_at,status,edited_at,my_label,grade_weight,details,details_edited_at');
+    expect(list[0]).toMatchObject({
+      status: 'verified', editedAt: utc(2026, 9, 21, 10), myLabel: 'memory quiz', gradeWeight: 20,
+      details: 'Upload to Loop', detailsEditedAt: utc(2026, 9, 22, 8),
+    });
+    // No weight from the server is no weight: not graded, never a guess. No details are none.
+    expect(list[1]).toMatchObject({ status: 'pending', editedAt: null, myLabel: null, gradeWeight: 0, details: '', detailsEditedAt: null });
   });
 
   test('editing, naming and disputing go through the RPCs', async () => {
@@ -160,12 +178,19 @@ describe('Supabase requests', () => {
     await store.setLabel('d1', null);
     await store.report('d1', 'wrong');
     await store.withdrawReport('d1');
+    await store.setDetails('d1', 'Upload to Loop');
+    await store.report('d1', 'details');
+    // Not a DELETE on the table: students can't read it, so that one matched nothing.
+    await store.withdraw('d1');
     expect(calls.map((c) => [c.url.replace(config.url, ''), c.body])).toEqual([
       ['/rest/v1/rpc/edit_deadline', { p_deadline: 'd1', p_title: 'Quiz 2', p_kind: 'exam', p_due: '2026-10-02T09:00:00Z', p_weight: 15 }],
       ['/rest/v1/rpc/set_deadline_label', { p_deadline: 'd1', p_label: 'memory quiz' }],
       ['/rest/v1/rpc/set_deadline_label', { p_deadline: 'd1', p_label: '' }],
       ['/rest/v1/rpc/report_deadline', { p_deadline: 'd1', p_reason: 'wrong' }],
       ['/rest/v1/rpc/withdraw_deadline_report', { p_deadline: 'd1' }],
+      ['/rest/v1/rpc/set_deadline_details', { p_deadline: 'd1', p_details: 'Upload to Loop' }],
+      ['/rest/v1/rpc/report_deadline', { p_deadline: 'd1', p_reason: 'details' }],
+      ['/rest/v1/rpc/withdraw_deadline', { p_deadline: 'd1' }],
     ]);
   });
 
@@ -212,6 +237,16 @@ describe('Supabase requests', () => {
     expect(calls[1]).toMatchObject({ url: 'https://proj.supabase.co/rest/v1/rpc/set_programme', body: { p_programme: programme } });
   });
 
+  test('the last-seen day goes through its RPC, and only when signed in', async () => {
+    const { calls, fn } = fakeFetch(() => ({ body: null }));
+    await new SupabaseProfileStore(await signedInREST(fn)).touchLastSeen();
+    expect(calls[0]).toMatchObject({ url: 'https://proj.supabase.co/rest/v1/rpc/touch_last_seen', body: {} });
+    const anon = fakeFetch();
+    const error = await new SupabaseProfileStore(await anonREST(anon.fn)).touchLastSeen().catch((e: unknown) => e);
+    expect(isNotSignedIn(error)).toBe(true);
+    expect(anon.calls).toHaveLength(0);
+  });
+
   // An account from before the column existed, or one that never picked, gets the search.
   test('no saved programme, or a malformed one, reads as none', async () => {
     for (const row of [{ saved_programme: null }, { saved_programme: { name: 'CASE1' } }, {}]) {
@@ -248,6 +283,13 @@ describe('Supabase requests', () => {
     expect(calls[0].body).toEqual({ p_course_key: 'EEG1' });
     expect(await store.allocation('EEG1', 'ab12')).toMatchObject({ group: 'B', workshop: 'SG23' });
     expect(query(calls[1].url).allocation_key).toBe('eq.\\xab12');
+  });
+
+  test("a course's subgroups are read without names or keys", async () => {
+    const { calls, fn } = fakeFetch(() => ({ body: [{ subgroup: 'B.1' }, { subgroup: 'A.2' }, { subgroup: 'A.2' }, { subgroup: null }] }));
+    const store = new SupabaseAllocationStore(await signedInREST(fn));
+    expect(await store.subgroups('EEG1')).toEqual(['A.2', 'B.1']);
+    expect(query(calls[0].url)).toMatchObject({ select: 'subgroup', course_key: 'eq.EEG1' });
   });
 
   test('rotation and changes are read signed in or not at all', async () => {
@@ -311,17 +353,46 @@ describe('Auth requests', () => {
     await expect(service.signIn(email, 'x')).rejects.toThrow('Too many attempts — wait a minute and try again.');
   });
 
-  test('signing up an address that already has an account says so instead of waiting for an email', async () => {
-    // The live project's answer for a confirmed address: a stand-in user, no identities.
-    const { fn } = fakeFetch(() => ({ body: { id: 'x', email: 'aoife.murphy5@mail.dcu.ie', identities: [] } }));
-    const service = new SupabaseAuthService(config, new SupabaseSession(memorySecrets(), () => undefined, fn), fn);
-    await expect(service.signUp(email, 'Password1')).resolves.toEqual({ kind: 'alreadyRegistered' });
+  test('a malformed server address is reported as such, not as being offline', async () => {
+    // A whole pasted .env in the URL once made every sign-in say "check your internet".
+    const bad = { url: 'https://proj.supabase.co\nEXPO_PUBLIC_SUPABASE_ANON_KEY=abc', anonKey: 'anon-key' };
+    const { calls, fn } = fakeFetch(() => ({ body: {} }));
+    const service = new SupabaseAuthService(bad, new SupabaseSession(memorySecrets(), () => undefined, fn), fn);
+    await expect(service.signIn(email, 'x')).rejects.toMatchObject({ kind: 'notConfigured' });
+    await expect(service.sendPasswordReset(email)).rejects.toThrow('invalid server address');
+    expect(calls).toHaveLength(0);
   });
 
-  test('sign-up without a session needs the email confirmed', async () => {
-    const { fn } = fakeFetch(() => ({ body: { id: 'u1', email: 'x' } }));
+  test('sign-up goes to the holding function, never to Supabase\'s own sign-up', async () => {
+    // /auth/v1/signup would write the account before the address is proved; it is switched off.
+    const { calls, fn } = fakeFetch(() => ({ body: { status: 'sent' } }));
     const service = new SupabaseAuthService(config, new SupabaseSession(memorySecrets(), () => undefined, fn), fn);
-    expect(await service.signUp(email, 'Password1')).toEqual({ kind: 'needsEmailConfirmation' });
+    expect(await service.signUp(email)).toEqual({ kind: 'needsEmailConfirmation' });
+    expect(calls.map((call) => new URL(call.url).pathname)).toEqual(['/functions/v1/signup']);
+    // No password: it is chosen on the link's page, so whoever asks for a link can't set it.
+    expect(calls[0].body).toEqual({ action: 'request', email: email.address });
+  });
+
+  test('a refused sign-up shows the function\'s own words', async () => {
+    const { fn } = fakeFetch(() => ({ status: 403, body: { error: 'Sign up with your DCU address (@dcu.ie or @mail.dcu.ie).' } }));
+    const service = new SupabaseAuthService(config, new SupabaseSession(memorySecrets(), () => undefined, fn), fn);
+    await expect(service.signUp(email)).rejects.toThrow('Sign up with your DCU address');
+  });
+
+  test('resending asks for a new link without sending the password again', async () => {
+    const { calls, fn } = fakeFetch(() => ({ body: { status: 'sent' } }));
+    const service = new SupabaseAuthService(config, new SupabaseSession(memorySecrets(), () => undefined, fn), fn);
+    await service.resendConfirmation(email);
+    expect(calls[0].body).toEqual({ action: 'resend', email: email.address });
+  });
+
+  test('a password reset still names the public site as where its link lands', async () => {
+    // Left to the dashboard's Site URL, a reset link once opened the GitHub repo instead.
+    const { calls, fn } = fakeFetch(() => ({ body: {} }));
+    const service = new SupabaseAuthService(config, new SupabaseSession(memorySecrets(), () => undefined, fn), fn);
+    await service.sendPasswordReset(email);
+    expect(new URL(calls[0].url).pathname).toBe('/auth/v1/recover');
+    expect(query(calls[0].url)).toEqual({ redirect_to: 'https://app.dculive.ie/' });
   });
 
   const tokens = { accessToken: 'link-token', refreshToken: 'r', expiresAt: Date.now() + 3_600_000 };

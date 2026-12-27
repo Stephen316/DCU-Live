@@ -7,7 +7,7 @@ import { MacShell } from './macShell';
 import { createPreviewServices } from './preview';
 import { createServices, Services } from './services';
 import { SecretStore } from './session';
-import { AsyncKV } from './storage';
+import { AsyncKV, PrefKey } from './storage';
 
 /**
  * The student's Supabase tokens, in the Keychain (iOS) or Keystore (Android): a token is a
@@ -40,20 +40,30 @@ function env(): Record<string, string | undefined> {
     EXPO_PUBLIC_SUPABASE_URL: process.env.EXPO_PUBLIC_SUPABASE_URL,
     EXPO_PUBLIC_SUPABASE_ANON_KEY: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
     EXPO_PUBLIC_DCU_API_BASE: process.env.EXPO_PUBLIC_DCU_API_BASE,
+    EXPO_PUBLIC_VAPID_PUBLIC_KEY: process.env.EXPO_PUBLIC_VAPID_PUBLIC_KEY,
+    EXPO_PUBLIC_GOOGLE_CLIENT_ID: process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID,
   };
 }
 
 /**
  * `EXPO_PUBLIC_PREVIEW=1` opens the app on fixture data — a signed-in student with a week of
  * classes, reports and deadlines — so a screen can be checked without a network or account.
+ * Use `EXPO_PUBLIC_PREVIEW=setup` to start with a newly created fixture account.
  */
 export function isPreview(): boolean {
-  return process.env.EXPO_PUBLIC_PREVIEW === '1';
+  return process.env.EXPO_PUBLIC_PREVIEW === '1' || process.env.EXPO_PUBLIC_PREVIEW === 'setup';
 }
 
-export function createAppServices(): Promise<Services> {
+export async function createAppServices(): Promise<Services> {
   const kv = AsyncStorage as unknown as AsyncKV;
-  if (isPreview()) return createPreviewServices(kv, RNPlatform.OS === 'web' && !MacShell.isPresent() ? null : undefined);
+  if (isPreview()) {
+    const services = await createPreviewServices(kv, RNPlatform.OS === 'web' && !MacShell.isPresent() ? null : undefined);
+    if (process.env.EXPO_PUBLIC_PREVIEW === 'setup') {
+      services.prefs.set(PrefKey.studentID, null);
+      services.prefs.set(PrefKey.selectedProgramme, null);
+    }
+    return services;
+  }
   if (RNPlatform.OS === 'web') return createWebServices(kv);
   return createServices({ kv, secrets: keychain, env: env(), alerts: new ExpoAlertScheduler() });
 }
@@ -93,9 +103,10 @@ async function createWebServices(kv: AsyncKV): Promise<Services> {
       }
     },
   };
-  // In the Mac app, class alerts go to the Mac. A browser has nothing to fire them: a page
-  // can't schedule a notification, and one shown from a push needs a server sending it.
-  services = await createServices({ kv, secrets, env: env(), alerts: MacShell.alerts() });
+  // In the Mac app, class alerts go to the Mac. A browser has nothing to fire them, since a
+  // page can't schedule a notification: there the server pushes them instead.
+  const mac = MacShell.isPresent();
+  services = await createServices({ kv, secrets, env: env(), alerts: MacShell.alerts(), webPush: !mac, googleCalendar: !mac });
   for (const key of HANDOVER_PREFS) services.prefs.subscribe(key, publish);
   publish();
   return services;

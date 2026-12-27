@@ -184,18 +184,42 @@ A moderator's confirmation — from a trusted student or the console — sits ab
 and reads **"Confirmed by a moderator"**, the same precedence a verdict has over cancellation
 reports.
 
+In the app, a moderator sees **Confirm** where everyone else sees **This is right** (and on
+their own deadlines, beside Delete). It turns into **Confirmed**, and pressing it again takes
+the confirmation back. A moderator's edit confirms the deadline too: the edit form's button
+reads **Confirm** for everyone, and for a moderator saving through it is the confirmation.
+
 ## Changing a deadline
 
-- **The poster edits their own** (title, type, due date). Moving the date or type clears
+- **The poster edits their own** (title, type, due date), from **Edit** beside the details;
+  an admin can edit anyone's. The form has the Details box too, at the bottom. Moving the date or type clears
   everyone else's confirmations, since they vouched for the old one; the form says how many
   before you save. An edit to a moderator-confirmed deadline sends it back to waiting, and the
   row is marked "edited". A blocked deadline can't be edited back into view.
 - **What it's worth.** The form has a "Worth" box for the percentage of the module's grade,
   a whole number from 0 to 100. Blank or 0 means not graded, and every row says so ("Not
   graded", or "20% of the grade"). Changing only the weight keeps the confirmations.
+- **A deadline can be kept private** when it's added: **Only visible to me**, at the bottom of
+  the form, off by default. A private one never leaves the device (`PrivateDeadlineStore`,
+  beside the shared store), so no classmate or moderator can see it, confirm it or be sent a
+  push about it, and it isn't on the student's other devices. It reads "Only you can see
+  this" where the others say who has confirmed them, and is shown only to the account that
+  made it.
+- **Anyone ticks a deadline off** with **Mark done**, in green on every row. A tick sweeps
+  across the row, which settles green, and the button reads **Completed**; pressing it again
+  unticks it. It's a reminder to
+  yourself, so it's kept on the device (`CompletedDeadlines`) and nobody else sees it.
 - **Anyone gives any deadline their own name** ("Give it my own name…"). Only they see it —
   on the row, the class banner, the timetable outline and the widget — with the shared title
   underneath. It's stored per account (`deadline_labels`), so it follows them to a new phone.
+- **Anyone edits the Details box** on any deadline, not only its poster: what to hand in,
+  where, what the brief doesn't say, up to 100 characters. It's the one field that's
+  everyone's — title, type, date and weight stay the poster's — so it goes through its own
+  function (`set_deadline_details`, phase 32) that can change nothing else. The row shows
+  "Edited 2h ago", never who. Every save keeps the version it replaced, and who wrote that,
+  in `deadline_details_history` for the console; and "Report these details" flags it for a
+  moderator without hiding the deadline, since the date underneath is still right. The
+  poster can report it too.
 - **The console** can edit, confirm, block, unblock or remove any deadline from its Deadlines
   page. Blocking keeps the row, and a new deadline with the same title on the same day in the
   same module arrives already blocked.

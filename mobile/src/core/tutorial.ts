@@ -9,16 +9,17 @@
 
 /** What a step's cut-out goes around. Each is registered by the control it names. */
 export type TutorialTarget =
-  | 'dayList' // the day's classes on the day view
-  | 'dayHeading' // the day's name at the top of the day view
-  | 'viewToggle' // the week / day button, top left
+  | 'dayList' // the day's grid of classes on the Day tab
+  | 'dayHeading' // the row of weekdays across the top of the day's grid
+  | 'weekTab' // the Week tab, the calendar icon on the bar
   | 'firstClass' // the week's first class in the week grid
   | 'weekGrid' // the whole week grid, on a Mac
   | 'reportButton' // "Report: lecture cancelled" on a class's page ("Mark as cancelled" for a moderator)
   | 'undoReport' // "Undo my report" on a class's page ("Mark as on" for a moderator)
   | 'backButton' // Back, in a class page's header
-  | 'more' // ⋯, top right
-  | 'deadlinesTab'; // the Deadlines tab
+  | 'accountTab' // the Account tab, the person icon last on the bar
+  | 'deadlinesTab' // the Deadlines tab, the page icon on the bar
+  | 'addDeadline'; // +, top right of the Deadlines page
 
 /**
  * A movement the student makes to go on — shown by a moving hand, and passed through the
@@ -38,8 +39,7 @@ export type TutorialSignal =
   | 'reportUndone'
   | 'classClosed'
   | 'deadlinesShown'
-  | 'menuOpened'
-  | 'menuClosed';
+  | 'accountShown';
 
 export interface TutorialStep {
   id: string;
@@ -92,7 +92,7 @@ export const TutorialText = {
   replay: 'Show the tutorial again',
 };
 
-const welcome = step({ id: 'welcome', title: 'Welcome to DCU Timetable', body: "Here's a quick tour of the basics.", primary: 'Start', skip: 'Skip' });
+const welcome = step({ id: 'welcome', title: 'Welcome to DCU Live', body: "Here's a quick tour of the basics.", primary: 'Start', skip: 'Skip' });
 
 /** Tapping a class, reporting it cancelled, taking that back, and coming back out. */
 function classSteps(tapTitle: string): TutorialStep[] {
@@ -119,19 +119,19 @@ function classSteps(tapTitle: string): TutorialStep[] {
 
 const deadlines: TutorialStep[] = [
   press({ id: 'deadlines', target: 'deadlinesTab', advancesOn: 'deadlinesShown', title: 'Deadlines', body: 'Tap here to open them.' }),
-  // On the page itself, so the student sees it before the tour moves on.
+  // On the page itself, so the student sees it before the tour moves on — pointing at +
+  // rather than pressing it, since the form would take them off the tour.
   step({
-    id: 'deadlinesPage', continues: true, title: 'Deadlines',
-    body: 'Assignments and tests shared by your classmates. Add one and everyone on the module sees it.',
+    id: 'deadlinesPage', target: 'addDeadline', continues: true, title: 'Deadlines',
+    body: 'Assignments and tests shared by your classmates. Tap + to add one, and everyone on the module sees it.',
   }),
 ];
 
-const more: TutorialStep[] = [
+const account: TutorialStep[] = [
   press({
-    id: 'more', target: 'more', advancesOn: 'menuOpened', toTimetable: true, title: 'More',
-    body: 'Edit your timetable, set class alerts, export it to your calendar, and manage your account.',
+    id: 'account', target: 'accountTab', advancesOn: 'accountShown', title: 'Account',
+    body: 'Notifications, exporting to your calendar, your details and signing out all live here.',
   }),
-  step({ id: 'menu', advancesOn: 'menuClosed', continues: true, hidden: true, primary: null, title: 'More' }),
 ];
 
 // TEMPORARY — a recording of Safari's own Add to Home Screen, standing in until the tour can
@@ -154,11 +154,11 @@ const PHONE: TutorialStep[] = [
     id: 'day', target: 'dayList', title: 'Your day',
     body: "View each day's modules here. See locations, class type and lecturers.",
   }),
-  step({ id: 'swipe', target: 'dayHeading', title: 'Swipe left to see tomorrow', action: 'swipeLeft', advancesOn: 'daySwiped' }),
-  press({ id: 'week', target: 'viewToggle', advancesOn: 'weekShown', title: 'See the whole week', body: 'Tap here to switch to the week grid.' }),
+  step({ id: 'swipe', target: 'dayHeading', title: 'See the next day', body: 'Choose Next day, select a later date in the weekday strip, or swipe left.', action: 'swipeLeft', advancesOn: 'daySwiped' }),
+  press({ id: 'week', target: 'weekTab', advancesOn: 'weekShown', title: 'See the whole week', body: 'Tap the calendar to see the whole week.' }),
   ...classSteps('Tap a class'),
   ...deadlines,
-  ...more,
+  ...account,
   thanks,
 ];
 
@@ -170,7 +170,7 @@ const MAC: TutorialStep[] = [
   }),
   ...classSteps('Click a class'),
   ...deadlines,
-  ...more,
+  ...account,
   thanks,
 ];
 
