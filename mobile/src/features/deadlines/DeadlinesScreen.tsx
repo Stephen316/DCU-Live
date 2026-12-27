@@ -7,6 +7,7 @@ import { useModel, useNow } from '../../state/hooks';
 import { useWeekModel } from '../../state/root';
 import { EmptyState, Icon, InlineAction, Label, ListScroll, PillButton, Row, ScreenHeader, Section, Txt } from '../../ui/components';
 import { choiceKeys, StatusMessage } from '../../ui/accessibility';
+import { useReadRetry } from '../../ui/useReadRetry';
 import { LoadingScreen } from '../../ui/LoadingScreen';
 import { DropdownMenu } from '../../ui/DropdownMenu';
 import { useTabBarClearance } from '../../ui/floatingBar';
@@ -138,6 +139,11 @@ export function DeadlinesScreen() {
     </>
   );
 
+  const { retry, busy, countdown } = useReadRetry(
+    !!model.errorText && !model.isLoading && model.isEmpty && modules.length > 0,
+    useCallback(() => model.reload(), [model]),
+  );
+
   if (modules.length > 0 && model.isInitialLoad) {
     return (
       <View style={[styles.fill, { backgroundColor: theme.canvas }]}>
@@ -157,8 +163,8 @@ export function DeadlinesScreen() {
         <EmptyState
           icon="offline"
           title="Couldn't load deadlines"
-          message={model.errorText}
-          action={<InlineAction title="Try again" onPress={() => void model.reload()} />}
+          message={model.errorText + countdown}
+          action={<InlineAction title={busy ? "Retrying…" : "Try again"} disabled={busy || model.isLoading} onPress={retry} />}
         />
       </View>
     );

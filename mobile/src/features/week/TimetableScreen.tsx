@@ -14,6 +14,7 @@ import { useRoot, useWeekModel } from '../../state/root';
 import { StatusMessage } from '../../ui/accessibility';
 import { ActionSheet, EmptyState, IconButton, Label, PillButton, PrimaryButton, ScreenHeader, Txt } from '../../ui/components';
 import { errorMessage } from '../../data/rest';
+import { useReadRetry } from '../../ui/useReadRetry';
 import { LoadingScreen } from '../../ui/LoadingScreen';
 import { Space, useTheme } from '../../ui/theme';
 import { useTutorial } from '../tutorial/Tutorial';
@@ -134,14 +135,19 @@ export function TimetableScreen({ mode, owner = false }: { mode: 'day' | 'week';
     sharedByMe: kind === 'remove' && model.sharedByMe(event),
   });
 
+  const { retry, busy, countdown } = useReadRetry(
+    !!model.errorText && !model.isLoading && model.events.length === 0,
+    useCallback(() => model.start(), [model]),
+  );
+
   let body: ReactNode;
   if (model.errorText && model.events.length === 0) {
     body = (
       <EmptyState
         icon="offline"
         title="Couldn't load this week"
-        message={model.errorText}
-        action={<PrimaryButton title="Try again" onPress={() => void model.start()} />}
+        message={model.errorText + countdown}
+        action={<PrimaryButton title={busy ? "Retrying…" : "Try again"} disabled={busy || model.isLoading} onPress={retry} />}
       />
     );
   } else if (showsCalendar) {
