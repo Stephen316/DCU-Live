@@ -1,4 +1,3 @@
-import { loadJournal } from '../journal/loadJournal';
 import { useWeekModel } from '../../state/root';
 import { useDeadlinesTab } from '../deadlines/DeadlinesTab';
 import { Tabs } from 'expo-router';
@@ -21,7 +20,6 @@ export function TabBar(props: TabBarProps) {
   const warm = (index: number) => {
     if (index === props.state.index) return;
     const name = props.state.routes[index].name;
-    if (name === 'journal') void loadJournal().catch(() => undefined);
     if (name === 'deadlines') deadlines.prefetch(week.loadedModuleKeys, week.deadlines);
   };
   const Bar = useDesktopRail() ? RailTabBar : BottomTabBar;
@@ -42,7 +40,7 @@ function shownTabs({ state, descriptors }: TabBarProps): number[] {
 }
 
 /** The rail's tabs from the top: the account first, then the week, today, and the deadlines. */
-const RAIL_ORDER = ['account', 'week', 'index', 'deadlines', 'journal'];
+const RAIL_ORDER = ['account', 'week', 'index', 'deadlines'];
 
 /**
  * The tabs on a desktop window: the same pill as the phone's bar, stood on end and running

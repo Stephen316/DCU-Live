@@ -59,10 +59,6 @@ function TabScreens() {
         options={{ title: 'Deadlines', tabBarIcon: ({ color, size }) => <Icon name="checklist" color={color} size={size} /> }}
       />
       <Tabs.Screen
-        name="journal"
-        options={{ title: 'Journal', href: rail ? undefined : null, tabBarIcon: ({ color, size }) => <Icon name="edit" color={color} size={size} /> }}
-      />
-      <Tabs.Screen
         name="account"
         options={{ title: 'Account', tabBarIcon: ({ color, size }) => <Icon name="account" color={color} size={size} /> }}
       />

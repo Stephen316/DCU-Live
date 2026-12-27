@@ -102,7 +102,6 @@ export class Prefs {
 
 /** The keys the app saves under, in one place so two screens can't spell one differently. */
 export const PrefKey = {
-  journalEntries: 'journalEntries',
   signedInUser: 'signedInUser',
   /**
    * The account id the student's data on this device belongs to. Outlives an expired session,
