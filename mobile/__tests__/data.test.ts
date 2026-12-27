@@ -717,7 +717,7 @@ describe('Auth session', () => {
     const session = new SupabaseSession(store, () => undefined, fetchFn as unknown as typeof fetch);
     await session.save({ accessToken: 'old', refreshToken: 'r', userID: 'u', expiresAt: Date.now() - 1000 });
     const pending = session.accessToken({ url: 'https://x.supabase.co', anonKey: 'anon' });
-    await Promise.resolve();
+    while (fetchFn.mock.calls.length === 0) await Promise.resolve();
     await session.clear();
     answer(new Response(JSON.stringify(json), { status: 200 }));
     expect(await pending).toBeNull();
@@ -733,11 +733,60 @@ describe('Auth session', () => {
     const session = new SupabaseSession(store, () => undefined, fetchFn as unknown as typeof fetch);
     await session.save({ accessToken: 'old', refreshToken: 'r', userID: 'u', expiresAt: Date.now() - 1000 });
     const pending = session.accessToken({ url: 'https://x.supabase.co', anonKey: 'anon' });
-    await Promise.resolve();
+    while (fetchFn.mock.calls.length === 0) await Promise.resolve();
     await session.save({ accessToken: 'theirs', refreshToken: 't', userID: 'other', expiresAt: Date.now() + 3_600_000 });
     answer(new Response(JSON.stringify(json), { status: 200 }));
     expect(await pending).toBe('theirs');
     expect(session.userID).toBe('other');
+  });
+
+  describe('another tab shares the stored session', () => {
+    const config = { url: 'https://x.supabase.co', anonKey: 'anon' };
+    const setup = (fetchFn: jest.Mock) => {
+      const secrets = new Map<string, string>();
+      const store = { get: async (k: string) => secrets.get(k) ?? null, set: async (k: string, v: string) => void secrets.set(k, v), remove: async (k: string) => void secrets.delete(k) };
+      let expired = 0;
+      const session = new SupabaseSession(store, () => expired++, fetchFn as unknown as typeof fetch);
+      /** What another tab writes: the same key, straight into storage. */
+      const otherTabWrites = (s: object) => secrets.set('session', JSON.stringify(s));
+      return { secrets, session, otherTabWrites, expired: () => expired };
+    };
+
+    test('its newer session is used instead of refreshing with a spent token', async () => {
+      const fetchFn = jest.fn(async () => new Response('{}', { status: 400 }));
+      const { session, otherTabWrites, expired } = setup(fetchFn);
+      await session.save({ accessToken: 'old', refreshToken: 'spent', userID: 'u', expiresAt: Date.now() - 1000 });
+      otherTabWrites({ accessToken: 'fresh', refreshToken: 'next', userID: 'u', expiresAt: Date.now() + 3_600_000 });
+      expect(await session.accessToken(config)).toBe('fresh');
+      expect(fetchFn).not.toHaveBeenCalled();
+      expect(expired()).toBe(0);
+    });
+
+    test('a refusal while it refreshed keeps its session and the student signed in', async () => {
+      let writeFromOtherTab: (s: object) => void = () => undefined;
+      const fetchFn = jest.fn(async () => {
+        // The other tab won the race: its refresh landed while this one's was out.
+        writeFromOtherTab({ accessToken: 'fresh', refreshToken: 'next', userID: 'u', expiresAt: Date.now() + 3_600_000 });
+        return new Response('{}', { status: 400 });
+      });
+      const { session, secrets, otherTabWrites, expired } = setup(fetchFn);
+      writeFromOtherTab = otherTabWrites;
+      await session.save({ accessToken: 'old', refreshToken: 'spent', userID: 'u', expiresAt: Date.now() - 1000 });
+      expect(await session.accessToken(config)).toBe('fresh');
+      expect(session.userID).toBe('u');
+      expect(JSON.parse(secrets.get('session')!).refreshToken).toBe('next');
+      expect(expired()).toBe(0);
+    });
+
+    test("a different student's session in storage is not taken over", async () => {
+      const fetchFn = jest.fn(async () => new Response('{}', { status: 400 }));
+      const { session, otherTabWrites, expired } = setup(fetchFn);
+      await session.save({ accessToken: 'old', refreshToken: 'dead', userID: 'u', expiresAt: Date.now() - 1000 });
+      otherTabWrites({ accessToken: 'theirs', refreshToken: 't', userID: 'other', expiresAt: Date.now() + 3_600_000 });
+      expect(await session.accessToken(config)).toBeNull();
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+      expect(expired()).toBe(1);
+    });
   });
 });
 
