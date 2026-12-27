@@ -5,6 +5,7 @@ import type { AuthError } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { supabaseServer } from "@/lib/supabase/server";
+import { supabaseEnv } from "@/lib/supabase/env";
 
 /// `email` comes back so a wrong password doesn't also clear the address: React resets a form
 /// after its action runs.
@@ -71,8 +72,8 @@ export async function signInWithEmail(_prev: UnlockState, form: FormData): Promi
 
   const jar = new Map<string, Cookie>();
   const db = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    supabaseEnv().url,
+    supabaseEnv().anonKey,
     {
       cookies: {
         getAll: () => [...jar.values()].map(({ name, value }) => ({ name, value })),

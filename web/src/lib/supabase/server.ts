@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { supabaseEnv } from "./env";
 
 /// Server-side client. Authenticates as the signed-in admin, so RLS still applies to
 /// every query — the console is a convenience over the same rules the app obeys, never a
@@ -7,8 +8,8 @@ import { cookies } from "next/headers";
 export async function supabaseServer() {
   const store = await cookies();
   return createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    supabaseEnv().url,
+    supabaseEnv().anonKey,
     {
       cookies: {
         getAll: () => store.getAll(),
