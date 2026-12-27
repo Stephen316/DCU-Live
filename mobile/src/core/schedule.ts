@@ -168,6 +168,12 @@ export const GridHours = {
     return event.end > atHour(event.start, GridHours.open) && event.start < atHour(event.start, GridHours.close);
   },
 
+  /** The desktop week keeps a stable working day and expands for outlying classes. */
+  desktop(events: TimetableEvent[]): number[] {
+    const first = Math.min(8, ...events.map((event) => event.start.getHours()));
+    return hourRange(first, Math.max(18, ...events.map(endHour)));
+  },
+
   /** The hours whose lines a grid of these classes draws, first to last. */
   of(events: TimetableEvent[]): number[] {
     const shown = events.filter(GridHours.shows);

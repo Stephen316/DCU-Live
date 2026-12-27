@@ -1,8 +1,9 @@
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { LectureScreen } from '../../features/lecture/LectureScreen';
 import { useModel } from '../../state/hooks';
 import { useWeekModel } from '../../state/root';
-import { EmptyState } from '../../ui/components';
+import { useDesktopRail } from '../../ui/floatingBar';
+import { EmptyState, IconButton } from '../../ui/components';
 import { useTheme } from '../../ui/theme';
 
 /** One class's page, opened from a row on the day or a block on the grid. */
@@ -13,7 +14,9 @@ export default function ClassRoute() {
   const theme = useTheme();
   // Drawn as the tabs' own headers are: the title centred and bold on the canvas, no rule
   // beneath, and the back arrow in violet.
+  const desktop = useDesktopRail();
   const header = {
+    headerLeft: desktop ? () => <IconButton icon="arrowLeft" label="Back" onPress={() => router.canGoBack() ? router.back() : router.replace('/')} /> : undefined,
     headerTitleAlign: 'center' as const,
     headerShadowVisible: false,
     headerStyle: { backgroundColor: theme.canvas },

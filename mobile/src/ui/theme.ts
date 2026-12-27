@@ -139,8 +139,8 @@ export const Space = { xxs: 2, xs: 4, s: 8, m: 12, l: 16, xl: 24, xxl: 32 } as c
  * your thumb aims at. Dialogs and panels are built from those and the padding inside them,
  * so their corners curve round the same centre as what's in them (see `concentric`).
  */
-const CONTROL = 10;
-const CARD = 16;
+const CONTROL = 6;
+const CARD = 10;
 
 /**
  * How far a card's contents sit in from its edges: far enough that a line of text or a chip
@@ -149,7 +149,7 @@ const CARD = 16;
 export const CardInset = { x: 20, y: 14 } as const;
 
 export const Radius = {
-  block: 8,
+  block: 4,
   control: CONTROL,
   /**
    * A grouped card. Kept tighter than its controls plus `CardInset.x` would make it — that

@@ -314,7 +314,7 @@ const styles = StyleSheet.create({
   // Translucent rather than blurred: a blur needs expo-blur, a native module, and so a new
   // store build instead of an over-the-air update.
   savedCard: {
-    alignItems: 'center', gap: Space.l, paddingHorizontal: Space.xxl, paddingVertical: Space.xl, borderRadius: 28,
+    alignItems: 'center', gap: Space.l, paddingHorizontal: Space.xxl, paddingVertical: Space.xl, borderRadius: 12,
     backgroundColor: 'rgba(24,24,30,0.62)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.22)',
   },
   ringTrack: { borderWidth: 5, borderColor: 'rgba(255,255,255,0.25)' },

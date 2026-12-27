@@ -14,7 +14,8 @@ import { useTabBarClearance } from '../../ui/floatingBar';
 import { CardSwap } from '../../ui/CardSwap';
 import { Desktop, elevation, Space, useTheme, withAlpha } from '../../ui/theme';
 import { DeadlineCard } from './DeadlineCard';
-import { DeadlineForm, DeadlineSheet } from './DeadlineRows';
+import { DeadlineDetails } from './DeadlineDetails';
+import { DeadlineForm } from './DeadlineRows';
 import { useDeadlinesTab } from './DeadlinesTab';
 import { useTutorial, useTutorialTarget } from '../tutorial/Tutorial';
 
@@ -288,32 +289,7 @@ export function DeadlinesScreen() {
       </ListScroll>
 
       {/* The card, opened: every setting the deadline has, for a student, its poster and an admin. */}
-      <DeadlineSheet
-        deadline={open}
-        moduleName={open ? week.moduleName(open.moduleKey) : ''}
-        voting={!!open && model.voting(open)}
-        voteError={model.voteFailure && model.voteFailure.id === open?.id ? model.voteFailure.message : null}
-        standing={open ? model.standing(open) : null}
-        isMine={open ? model.isMine(open) : false}
-        moderation={model.moderation}
-        completed={open ? model.isCompleted(open) : false}
-        detailsProblem={open ? model.details.problem(open) : null}
-        detailsReported={open ? model.details.reported.has(open.id) : false}
-        onClose={() => setOpenId(null)}
-        actions={{
-          onConfirm: () => open && void model.toggleConfirmation(open),
-          onDispute: () => open && void model.toggleDispute(open),
-          onEdit: (fields, details) => open && void model.edit(open, fields, details),
-          onRename: (label) => open && void model.rename(open, label),
-          onDelete: () => open && void model.remove(open),
-          onReport: (reason) => open && void model.report(open, reason),
-          onHideAuthor: () => open && void model.hideAuthor(open),
-          onSaveDetails: (text) => open && void model.details.save(open, text),
-          onReportDetails: () => open && void model.details.report(open),
-          onVerify: () => open && void model.toggleVerified(open),
-          onToggleCompleted: () => open && model.toggleCompleted(open),
-        }}
-      />
+      <DeadlineDetails open={open} model={model} onClose={() => setOpenId(null)} />
     </View>
   );
 }

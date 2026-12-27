@@ -1,13 +1,14 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useIsFocused } from 'expo-router/react-navigation';
 import { ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AppState, Platform, StyleSheet, View } from 'react-native';
+import { AppState, Image, Platform, StyleSheet, View } from 'react-native';
 import { addDays, daysBetween, formatDayMonth, formatWeekdayDayMonth, isSameDay, isToday, isTomorrow, startOfDay, startOfWeek, weekdayName, WeekHeading } from '../../core/time';
 import { WeekdayIndex } from '../../core/misc';
 import { TimetableEvent } from '../../core/timetableEvent';
 import { uuid } from '../../core/uuid';
 import { listenForMacAlertTaps } from '../../data/macShell';
-import { useWeekFirst } from '../../ui/floatingBar';
+import { DeadlinesWidget } from './DeadlinesWidget';
+import { useWeekFirst, useWeekSidebar } from '../../ui/floatingBar';
 import { listenForAlertTaps } from '../../data/notifications';
 import { useAppEvent, useModel, useNow } from '../../state/hooks';
 import { useRoot, useWeekModel } from '../../state/root';
@@ -33,7 +34,8 @@ import { WeekGridView } from './WeekGrid';
 export function TimetableScreen({ mode, owner = false }: { mode: 'day' | 'week'; owner?: boolean }) {
   const theme = useTheme();
   const focused = useIsFocused();
-  const { subgroupQuestion } = useRoot();
+  const { subgroupQuestion, shell } = useRoot();
+  const sidebar = useWeekSidebar() && mode === 'week';
   const model = useModel(useWeekModel());
   const now = useNow();
   // Said relative to today, so it moves on by itself when Monday comes.
@@ -252,14 +254,23 @@ export function TimetableScreen({ mode, owner = false }: { mode: 'day' | 'week';
     <View ref={screen} collapsable={false} style={[styles.fill, { backgroundColor: theme.canvas }]}>
       <StatusMessage message={focused ? dateStatus : ""} />
       <ScreenHeader
-        title={title}
-        subtitle={
+        title={sidebar && shownWeek ? `Week ${shownWeek.label}` : title}
+        subtitle={sidebar && shownWeek ? formatDayMonth(shownWeek.firstDay) :
           <View style={styles.subtitle}>
             {detail ? <Txt type="footnote" color={theme.inkSecondary} numberOfLines={1}>{detail}</Txt> : null}
             {model.campusName && !editing ? <Label icon="place" text={model.campusName} type="footnote" color={theme.inkSecondary} /> : null}
           </View>
         }
-        left={shownWeek ? (
+        left={sidebar && shownWeek ? (
+          <>
+            <Image source={require('../../../assets/splash-icon.png')} style={{ width: 64, height: 40 }} resizeMode="contain" />
+            <View style={{ flex: 1, paddingHorizontal: Space.s }}>
+              <Txt type="headline" numberOfLines={1}>{editing ? 'Edit timetable' : shell?.programme.name}</Txt>
+              {model.campusName ? <Txt type="caption" numberOfLines={1} color={theme.inkSecondary}>{model.campusName}</Txt> : null}
+            </View>
+            <IconButton icon="back" label="Previous week" disabled={pageIndex === 0} onPress={() => pager.current?.turn(-1)} />
+          </>
+        ) : shownWeek ? (
           <>
             <IconButton icon="back" label={`Previous ${period}`} disabled={pageIndex === 0} onPress={() => pager.current?.turn(-1)} />
             {/* Which week the arrows are on, so turning them reads as counting through the term. */}
@@ -272,6 +283,12 @@ export function TimetableScreen({ mode, owner = false }: { mode: 'day' | 'week';
         right={
           // Editing lives here and only here: on the day and the week, the two places a class can be added or dropped.
           <>
+            {sidebar && shownWeek ? (
+              <>
+                <IconButton icon="forward" label="Next week" disabled={pageIndex >= pageCount - 1} onPress={() => pager.current?.turn(1)} />
+                <View style={styles.fill} />
+              </>
+            ) : null}
             {desktopWeek && !editing ? <PillButton title="Today" onPress={() => model.showCurrentWeek()} /> : null}
             {editing ? <PillButton title="Add class" icon="add" onPress={() => setAddingClass(true)} /> : null}
             {editing
@@ -281,8 +298,13 @@ export function TimetableScreen({ mode, owner = false }: { mode: 'day' | 'week';
         }
       />
 
-      <View style={styles.fill}>
-        {body}
+      <View style={[styles.fill, { flexDirection: 'row' }]}>
+        {sidebar ? (
+          <View style={{ width: '26%', minWidth: 260, maxWidth: 340 }}>
+            <DeadlinesWidget onSelect={open} />
+          </View>
+        ) : null}
+        <View style={styles.fill}>{body}</View>
         {model.waitingForFirstWeek ? (
           <LoadingScreen caption="Loading your timetable…" slowCaption="Still waiting on DCU's timetable server…" />
         ) : null}

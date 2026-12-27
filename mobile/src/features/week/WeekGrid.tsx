@@ -60,13 +60,13 @@ export function WeekGridView({
   const weekFirst = useWeekFirst();
   // Only what falls between 8am and 9pm: the grid never draws the night.
   const shownDays = (editing ? [...eventsByDay, ...ghostsByDay] : eventsByDay)
-    .map((d) => ({ ...d, events: d.events.filter(GridHours.shows) }));
+    .map((d) => ({ ...d, events: weekFirst ? d.events : d.events.filter(GridHours.shows) }));
   const all = shownDays.flatMap((d) => d.events);
   const ghostIDs = new Set(editing ? ghostsByDay.flatMap((d) => d.events.map((e) => e.id)) : []);
   // The tutorial has the student open the week's first class from here; the Mac's also
   // points at the grid itself, which is all its timetable is.
   const gridTarget = useTutorialTarget('weekGrid', weekFirst);
-  const firstID = eventsByDay.flatMap((d) => d.events).filter(GridHours.shows).reduce<TimetableEvent | null>((a, e) => (!a || e.start < a.start ? e : a), null)?.id ?? null;
+  const firstID = eventsByDay.flatMap((d) => d.events).filter((event) => weekFirst || GridHours.shows(event)).reduce<TimetableEvent | null>((a, e) => (!a || e.start < a.start ? e : a), null)?.id ?? null;
 
   // Mon–Fri, plus a weekend day only when something is scheduled on it.
   const anchor = shownDays[0]?.day ?? weekStart;
@@ -74,7 +74,7 @@ export function WeekGridView({
     ? Array.from({ length: 7 }, (_, i) => addDays(startOfWeek(anchor), i))
         .filter((d) => !isWeekend(d) || shownDays.some((e) => isSameDay(e.day, d)))
     : [];
-  const hours = GridHours.of(all);
+  const hours = weekFirst ? GridHours.desktop(all) : GridHours.of(all);
 
   return (
     <TimeGrid
@@ -88,7 +88,7 @@ export function WeekGridView({
         title: 'No classes this week',
         message: editing ? 'Your course has nothing on this week.' : 'Use Previous week or Next week to see other weeks.',
       } : null}
-      renderColumn={(day, width) =>
+      renderColumn={(day, width, rowHeight) =>
         Placement.place(shownDays.filter((d) => isSameDay(d.day, day)).flatMap((d) => d.events)).map((item) => {
           const edit: EditKind | undefined = !editing ? undefined : ghostIDs.has(item.event.id) ? 'add' : 'remove';
           return (
@@ -97,7 +97,7 @@ export function WeekGridView({
               item={item}
               columnWidth={width}
               hours={hours}
-              hourHeight={WEEK_HOUR}
+              hourHeight={rowHeight}
               highlight={edit === 'add' ? null : highlight(item.event)}
               due={edit === 'add' ? [] : dueAt(item.event)}
               isClashing={!editing && clashingIDs.has(item.event.id)}
@@ -123,7 +123,7 @@ export function WeekGridView({
  * another goes to it.
  */
 export function TimeGrid({
-  heads, columns, hours, hourHeight, now, renderColumn, empty, selected, onPick, cardRef, headRef,
+  heads, columns, hours, hourHeight: defaultHeight, now, renderColumn, empty, selected, onPick, cardRef, headRef,
 }: {
   /** The weekday names across the top. */
   heads: Date[];
@@ -132,7 +132,7 @@ export function TimeGrid({
   hours: number[];
   hourHeight: number;
   now: Date;
-  renderColumn: (day: Date, width: number) => ReactNode;
+  renderColumn: (day: Date, width: number, rowHeight: number) => ReactNode;
   /** Said over an empty grid, so a free day or week doesn't read as the app having broken. */
   empty: { title: string; message: string } | null;
   /** The day the day view is showing, ringed in the heads. */
@@ -153,6 +153,10 @@ export function TimeGrid({
   const inner = Math.max(0, width - GUTTER - Space.s);
   const headWidth = Math.max(44, inner / Math.max(heads.length, 1));
   const columnWidth = Math.max(58, inner / Math.max(columns.length, 1));
+  const [viewport, setViewport] = React.useState(0);
+  const hourHeight = rail && !onPick && viewport > 0
+    ? Math.max(32, (viewport - Space.m * 2 - clearance) / (hours.length - 1))
+    : defaultHeight;
   const gridHeight = (hours.length - 1) * hourHeight;
 
   return (
@@ -172,6 +176,7 @@ export function TimeGrid({
             scrollEventThrottle={16}
             onLayout={({ nativeEvent: { layout } }) => {
               const fullHeight = layout.height + bottomInset;
+              if (rail && !onPick && layout.height > 0) setViewport(fullHeight);
               const remaining = Math.max(0, gridHeight + Space.m * 2 + clearance - fullHeight - scrollOffset.current);
               setBottomInset(Math.max(0, edgeClearance - remaining));
             }}
@@ -201,7 +206,7 @@ export function TimeGrid({
                       {hours.map((hour) => (
                         <View key={hour} pointerEvents="none" style={[styles.hourLine, { top: (hour - hours[0]) * hourHeight, backgroundColor: theme.gridLine }]} />
                       ))}
-                      {renderColumn(startOfDay(day), columnWidth)}
+                      {renderColumn(startOfDay(day), columnWidth, hourHeight)}
                     </View>
                   ))
                 : null}

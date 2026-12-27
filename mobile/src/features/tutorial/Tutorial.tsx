@@ -322,7 +322,7 @@ function Overlay({ step, position, targets, onPrimary, onSkip, onMissing, draggi
   // Padded, but kept on screen: a full-width row would otherwise lose its outline's sides.
   // An area — the day's list, the week grid — runs to the foot of the screen; its top part
   // says "here" just as well, and leaves the card room beneath it.
-  const isArea = step.target === 'dayList' || step.target === 'weekGrid';
+  const isArea = step.target === 'dayList';
   const hole = rect
     ? inside({
         x: rect.x - PAD, y: rect.y - PAD, width: rect.width + PAD * 2,

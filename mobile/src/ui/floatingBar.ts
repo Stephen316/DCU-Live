@@ -59,7 +59,8 @@ export const DesktopRail = {
  */
 export function useRailBalance(): number {
   const { width } = useWindowDimensions();
-  return useDesktopRail() && width >= DesktopRail.minBalanced ? DesktopRail.width : 0;
+  const sidebar = useWeekSidebar();
+  return useDesktopRail() && !sidebar && width >= DesktopRail.minBalanced ? DesktopRail.width : 0;
 }
 
 /**
@@ -93,4 +94,10 @@ export function useTabBarClearance(): number {
   const rail = useDesktopRail();
   if (rail) return Space.l + bottom;
   return FloatingBar.height + floatingBarMargin(bottom) + FloatingBar.fade;
+}
+
+/** Leave at least 600 points for the week grid beside the two rails. */
+export function useWeekSidebar(): boolean {
+  const { width } = useWindowDimensions();
+  return useDesktopRail() && width >= 1000;
 }
