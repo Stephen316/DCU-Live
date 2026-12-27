@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { supabaseEnv } from "@/lib/supabase/env";
 
 /// Refreshes the Supabase session cookie on every request. Without this, a Server
 /// Component reads an expired token and the console logs you out mid-task.
@@ -25,8 +26,8 @@ export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    supabaseEnv().url,
+    supabaseEnv().anonKey,
     {
       cookies: {
         getAll: () => request.cookies.getAll(),

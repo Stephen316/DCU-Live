@@ -1,6 +1,12 @@
 import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 
+// A console built without its Supabase project would deploy, then fail at every request.
+// Checked here so the build stops instead (Vercel → Settings → Environment Variables).
+for (const name of ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY"]) {
+  if (!process.env[name]?.trim()) throw new Error(`${name} is not set. Add it to the environment (web/.env.local locally).`);
+}
+
 const config: NextConfig = {
   experimental: {
     serverActions: {
