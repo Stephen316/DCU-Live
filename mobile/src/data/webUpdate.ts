@@ -1,4 +1,5 @@
 import { AppState, Platform } from 'react-native';
+import { parseAuthLink } from './authLink';
 
 /**
  * Keeps the web build current once it's on the Home Screen. iOS resumes a Home Screen app
@@ -35,16 +36,20 @@ export function webAppRoot(): string {
 /**
  * Checks at launch and each time the app comes back to the front — the moment a student has
  * just opened it, before they're part-way through anything — and reloads onto a newer build.
- * Not while they're typing: a half-written deadline is worth more than a minute's lag.
+ * Once the student interacts, stage updates for the next launch. A blurred input,
+ * a selected date or an open confirmation can all represent unfinished work.
  */
 export function startWebUpdateChecks(): () => void {
   if (Platform.OS !== 'web' || typeof document === 'undefined') return () => undefined;
   const running = WebUpdate.entryScript(document.documentElement.innerHTML);
   if (running === null) return () => undefined;
 
-  const typing = () => document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA';
+  // The account flow consumes a recovery link only once, even before typing.
+  let interacted = parseAuthLink(location.href) !== null;
+  const protect = () => { interacted = true; };
+  const events = ['pointerdown', 'keydown', 'click', 'input', 'change', 'compositionstart'];
+  for (const event of events) document.addEventListener(event, protect, true);
   const check = async () => {
-    if (typing()) return;
     try {
       const root = webAppRoot();
       const response = await fetch(root, { cache: 'no-store' });
@@ -58,10 +63,10 @@ export function startWebUpdateChecks(): () => void {
       const code = await fetch(new URL(live!, root).href);
       if (!code.ok) return;
       await code.blob();
-      // They may have started typing while it downloaded.
-      if (typing()) return;
       // The offline copy opens before the network, so the reload needs the new page in it.
       if ('caches' in window && (await caches.has(OFFLINE_CACHE))) await (await caches.open(OFFLINE_CACHE)).put(root, page);
+      // Check after the last await, including the cache write.
+      if (interacted || document.hidden || document.activeElement?.matches('input, textarea, [contenteditable]')) return;
       sessionStorage.setItem(TRIED_KEY, live!);
       // The root, not a reload: Pages has only the one page, and a reload at /app/class/…
       // would get its 404. The app opens on today, as it does coming back anyway.
@@ -75,5 +80,9 @@ export function startWebUpdateChecks(): () => void {
   const subscription = AppState.addEventListener('change', (state) => {
     if (state === 'active') void check();
   });
-  return () => subscription.remove();
+  return () => {
+    protect();
+    for (const event of events) document.removeEventListener(event, protect, true);
+    subscription.remove();
+  };
 }
