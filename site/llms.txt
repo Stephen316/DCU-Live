@@ -13,7 +13,7 @@
 
 - Web app, on any phone or computer, with nothing to install: https://app.dculive.ie/
 - iPhone and Android: add the web app to the Home Screen (Safari: Share, then Add to Home Screen; Chrome: the ⋮ menu, then Add to Home screen or Install app).
-- Mac app, for macOS 14 or later, with the week view, deadlines and class alerts as Mac notifications: https://dculive.ie/#get
+- On a Mac with macOS Sonoma or later, open https://app.dculive.ie/ in Safari and choose File → Add to Dock.
 
 ## Pages
 
