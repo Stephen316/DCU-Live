@@ -14,7 +14,14 @@ import { canDelete, canEdit, Moderation, moderationFor } from './Moderation';
  * otherwise a first-hand report reads "0 confirmed".
  */
 export async function shareDeadline(services: Services, deadline: Deadline, reporterID: string): Promise<void> {
-  await services.deadlines.submit(deadline);
+  try {
+    await services.deadlines.submit(deadline);
+  } catch (error) {
+    // The insert can commit before the connection drops. Only the original row
+    // proves success, even if another student posted the same title and date.
+    const saved = await services.deadlines.deadlinesForModule(deadline.moduleKey).catch(() => []);
+    if (!saved.some((row) => row.id === deadline.id)) throw error;
+  }
   await services.deadlines.confirm(deadline.id, reporterID).catch(() => undefined);
 }
 
