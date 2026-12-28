@@ -341,10 +341,9 @@ async function readUpload(file: File, scope: Scope, started: number, note: strin
   const input = normalise(file.name, file.type, Buffer.from(await file.arrayBuffer()));
   if (input.kind === "unsupported") return { ok: false, error: input.error };
 
-  const key = mistralKey();
   const read: ReadDocument = input.kind === "text"
     ? { text: input.text, pages: 0, ocrModel: null }
-    : await readDocument(key, { mimeType: input.mimeType, base64: input.base64 });
+    : await readDocument(mistralKey(), { mimeType: input.mimeType, base64: input.base64 });
   const source = input.kind === "text" ? input.from : read.pages ? `${read.pages}-page document` : "image";
   const usage = { input: 0, output: 0 };
   const add = (u: { input?: number; output?: number }) => { usage.input += u.input ?? 0; usage.output += u.output ?? 0; };
@@ -362,7 +361,7 @@ async function readUpload(file: File, scope: Scope, started: number, note: strin
     let noteModel = "";
     if (note) {
       const out = await correctTable({
-        key, what: "class list", columns: rosterColumns(rows), rows: rosterTable(rows), message: note,
+        key: mistralKey(), what: "class list", columns: rosterColumns(rows), rows: rosterTable(rows), message: note,
       });
       add(out.usage);
       const applied = applyToRoster(rows, out.ops);
@@ -380,6 +379,10 @@ async function readUpload(file: File, scope: Scope, started: number, note: strin
       log);
   }
 
+  if (/\.(csv|tsv)$/i.test(file.name)) {
+    return { ok: false, error: direct.ok ? "The table has no student rows." : direct.error };
+  }
+  const key = mistralKey();
   const { kind, reason, usage: kindUsage } = await classifyDocument({ key, text: read.text, model: MISTRAL_MODEL, note });
   add(kindUsage);
 
