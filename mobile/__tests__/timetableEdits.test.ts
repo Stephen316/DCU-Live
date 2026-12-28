@@ -169,13 +169,13 @@ describe("Other groups' rotation sessions", () => {
     if (!rotation) throw new Error('No bundled rotation');
     const profile = makeProfile({ name: 'A Student', group: 'A', workshop: 'SG23', drawing: 'SB39' });
     const source = new ProfileTimetableSource(profile, new LabRotationCache(new Prefs(new MemoryKV())));
-    const week = rotation.sessions.find((s) => !s.groups.includes('A'))?.week;
-    if (week === undefined) throw new Error('Group A is in every session');
+    const week = 2;
     const others = await source.otherEvents(
       { identity: 'x', name: 'x', categoryTypeIdentity: '' },
-      [{ number: week, label: String(week), firstDay: new Date() }],
+      [{ number: week, label: String(week), firstDay: at(2026, 9, 14) }],
     );
     const expected = rotation.sessions.filter((s) => s.week === week && !s.groups.includes('A'));
+    expect(expected.length).toBeGreaterThan(0);
     expect(others).toHaveLength(expected.length);
     expect(others.every((e) => e.locations.length === 0)).toBe(true);
   });
