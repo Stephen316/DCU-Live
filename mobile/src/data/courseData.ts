@@ -373,6 +373,7 @@ export interface TimetableChangeStore {
   changes(courseKey: string): Promise<TimetableChange[]>;
   /** Saves a shared class, returning its change's id. Throws with the server's reason. */
   share(input: SharedClassInput): Promise<string>;
+  mySharedIds?(): Promise<string[]>;
   /** Takes down a class this student shared. */
   withdrawShared(id: string): Promise<void>;
 }
@@ -414,8 +415,16 @@ export class SupabaseTimetableChangeStore implements TimetableChangeStore {
     return id;
   }
 
+  async mySharedIds(): Promise<string[]> {
+    const ids = await this.rpc('my_shared_class_ids', {});
+    if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) throw new Error('Invalid shared class list');
+    return ids;
+  }
+
   async withdrawShared(id: string): Promise<void> {
-    await this.rpc('withdraw_shared_class', { p_id: id });
+    if (await this.rpc('withdraw_shared_class', { p_id: id }) === false) {
+      throw new ServiceError(403, 'This class was already removed or belongs to another account.');
+    }
   }
 
   /** The database's own reason when it refuses ("you have shared 10 classes today"), as a sentence. */

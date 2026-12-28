@@ -364,6 +364,8 @@ export class WeekModel extends Observable {
       dates: repeat === 'once' ? [added.date] : SharedClasses.weeklyDates(added.date, this.weeks.map((w) => w.firstDay)),
       start: added.start, end: added.end, room: added.room,
     });
+    if (this.disposed) return;
+    this.ownershipRequest++;
     this.services.prefs.setJSON(PrefKey.sharedClasses, [...this.mySharedIds(), id]);
     await this.refreshChanges();
   }
@@ -380,8 +382,23 @@ export class WeekModel extends Observable {
     const id = SharedClasses.changeIdOf(event);
     if (!store || !id) return;
     await store.withdrawShared(id);
+    if (this.disposed) return;
+    this.ownershipRequest++;
     this.services.prefs.setJSON(PrefKey.sharedClasses, this.mySharedIds().filter((x) => x !== id));
     await this.refreshChanges();
+  }
+
+  private ownershipRequest = 0;
+
+  async refreshOwnership(): Promise<void> {
+    const store = this.services.timetableChanges;
+    if (!store?.mySharedIds || !this.audience) return;
+    const request = ++this.ownershipRequest;
+    const user = this.services.user.current?.id;
+    const ids = await store.mySharedIds().catch(() => null);
+    if (!ids || this.disposed || user !== this.services.user.current?.id || request !== this.ownershipRequest) return;
+    this.services.prefs.setJSON(PrefKey.sharedClasses, ids);
+    this.changed();
   }
 
   private mySharedIds(): string[] {
@@ -443,6 +460,7 @@ export class WeekModel extends Observable {
   }
 
   private async open(): Promise<void> {
+    void this.refreshOwnership();
     const changes = this.refreshChanges();
     if (this.weeks.length === 0) {
       const saved = await this.services.timetableCache.calendar();
@@ -621,6 +639,7 @@ export class WeekModel extends Observable {
 
   private async refreshVisibleWeek(): Promise<void> {
     if (!this.currentWeek) return this.start();
+    void this.refreshOwnership();
     // Other weeks may have changed too. Revalidate each before using it again.
     for (const number of this.rawByWeekNumber.keys()) this.staleWeeks.add(number);
     await Promise.all([this.refreshChanges(), this.loadCurrentWeek(false)]);

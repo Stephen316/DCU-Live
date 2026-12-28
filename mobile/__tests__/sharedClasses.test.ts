@@ -73,6 +73,7 @@ class FakeSource implements TimetableSource {
 class FakeChangeStore implements TimetableChangeStore {
   saved: TimetableChange[] = [];
   shares: SharedClassInput[] = [];
+  async mySharedIds() { return this.saved.map((row) => row.id); }
   async changes(courseKey: string) { return this.saved.filter((c) => c.courseKey === courseKey); }
   async share(input: SharedClassInput) {
     this.shares.push(input);
@@ -113,7 +114,15 @@ test('a class shared every week shows in each week, is theirs to take down, and 
   await settle();
   expect(m.events.some((e) => SharedClasses.isShared(e))).toBe(true);
 
-  await m.withdrawShared(thisWeek!);
+  const fresh = await createServices({ kv: new MemoryKV(), secrets: { get: async () => null, set: async () => {}, remove: async () => {} }, env: {} });
+  fresh.timetableChanges = store;
+  const otherDevice = new WeekModel(fresh, programme, new FakeSource(), new TimetableAudience('EEG1'));
+  expect(otherDevice.sharedByMe(thisWeek!)).toBe(false);
+  await otherDevice.start();
+  expect(otherDevice.sharedByMe(thisWeek!)).toBe(true);
+  await otherDevice.withdrawShared(thisWeek!);
+  await m.reopen();
+  expect(m.sharedByMe(thisWeek!)).toBe(false);
   expect(store.saved).toEqual([]);
   expect(m.events.some((e) => SharedClasses.isShared(e))).toBe(false);
 });
