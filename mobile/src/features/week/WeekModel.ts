@@ -13,7 +13,7 @@ import { CustomClass, CustomClasses } from '../../core/customClasses';
 import { EditRepeat, ModuleCode, TimetableEdit, TimetableEdits } from '../../core/timetableEdits';
 import { PushTargetsRules } from '../../core/webPush';
 import { TimetableChangeRefresh } from '../../data/courseData';
-import { errorMessage } from '../../data/rest';
+import { errorMessage, userFacing } from '../../data/rest';
 import { userEmail } from '../../data/session';
 import { Services } from '../../data/services';
 import { PrefKey } from '../../data/storage';
@@ -631,9 +631,11 @@ export class WeekModel extends Observable {
   }
 
   private reopening?: Promise<void>;
+  exportRevision = 0;
 
   reopen(): Promise<void> {
     if (this.reopening) return this.reopening;
+    this.exportRevision++;
     return this.reopening = this.refreshVisibleWeek().finally(() => { this.reopening = undefined; });
   }
 
@@ -735,14 +737,26 @@ export class WeekModel extends Observable {
 
   /** Null means Export still needs weeks from the server. An empty year is ready. */
   cachedRemainingEvents(now: Date = new Date()): TimetableEvent[] | null {
+    if (this.isLoading || !this.started || !this.weeks.length || this.staleChanges || this.staleReports) return null;
     const today = startOfDay(now);
     const ahead = this.weeks.filter((w) => addDays(w.firstDay, 7) > today);
-    if (ahead.some((w) => !this.rawByWeekNumber.has(w.number))) return null;
+    if (ahead.some((w) => !this.rawByWeekNumber.has(w.number) || this.staleWeeks.has(w.number))) return null;
     return this.eventsFrom(ahead, today);
   }
 
-  private eventsFrom(weeks: TeachingWeek[], today: Date): TimetableEvent[] {
-    return weeks.flatMap((w) => this.eventsByWeekNumber.get(w.number) ?? []).filter((e) => e.start >= today);
+  private eventsFrom(weeks: TeachingWeek[], today: Date, statuses = this.knownStatuses): TimetableEvent[] {
+    return weeks.flatMap((w) => this.eventsByWeekNumber.get(w.number) ?? []).flatMap((event) => {
+      const status = statuses.get(CancellationRules.eventKey(event));
+      if (status?.isFlagged) return [];
+      const move = status?.verdict;
+      const start = move?.state === 'moved' && move.startOverride ? move.startOverride : event.start;
+      if (start < today) return [];
+      if (move?.state !== 'moved') return [event];
+      return [{
+        ...event, start, end: new Date(start.getTime() + event.end.getTime() - event.start.getTime()),
+        locations: move.roomOverride ? [move.roomOverride] : event.locations,
+      }];
+    });
   }
 
   /**
@@ -751,21 +765,47 @@ export class WeekModel extends Observable {
    * classes, which carry any the student added.
    */
   async remainingEvents(now: Date = new Date()): Promise<TimetableEvent[]> {
+    if (!this.started || !this.weeks.length || this.starting) await this.start();
+    if (!this.weeks.length) throw userFacing("Couldn't load the calendar. Try again.");
+    if (this.staleChanges || this.staleReports) await this.refreshVisibleWeek();
+    if (this.staleChanges || this.staleReports) throw userFacing("Couldn't check for timetable changes. Try again.");
     const today = startOfDay(now);
     const ahead = this.weeks.filter((w) => addDays(w.firstDay, 7) > today);
-    const missing = ahead.filter((w) => !this.rawByWeekNumber.has(w.number));
+    const missing = ahead.filter((w) => !this.rawByWeekNumber.has(w.number) || this.staleWeeks.has(w.number));
     if (missing.length > 0) {
       const [fetched, others] = await Promise.all([
         this.source.events(this.programme, missing),
         this.othersFor(missing),
       ]);
       for (const week of missing) {
+        this.synced.set(week.number, new Date());
+        this.staleWeeks.delete(week.number);
         this.rawByWeekNumber.set(week.number, inWeek(week, fetched));
         if (others) this.rawOthersByWeekNumber.set(week.number, inWeek(week, others));
       }
       this.applyFilter();
     }
     return this.eventsFrom(ahead, today);
+  }
+
+  /** A future week may never have been on screen. Check its decisions before
+   * handing the file over, in batches small enough for PostgREST query URLs. */
+  async exportEvents(now: Date = new Date()): Promise<TimetableEvent[]> {
+    await this.reopening;
+    if (this.starting) await this.starting;
+    if (!this.cachedRemainingEvents(now)) await this.remainingEvents(now);
+    const today = startOfDay(now);
+    const ahead = this.weeks.filter((w) => addDays(w.firstDay, 7) > today);
+    const keys = ahead.flatMap((w) => (this.eventsByWeekNumber.get(w.number) ?? []).map(CancellationRules.eventKey));
+    const statuses = new Map<string, CancellationStatus>();
+    for (let i = 0; i < keys.length; i += 40) {
+      const batch = keys.slice(i, i + 40);
+      const [tallies, verdicts] = await Promise.all([
+        this.services.cancellations.tallies(batch), this.services.verdicts.verdicts(batch),
+      ]);
+      for (const [key, status] of CancellationRules.statusesFromTallies(tallies, verdicts)) statuses.set(key, status);
+    }
+    return this.eventsFrom(ahead, today, statuses);
   }
 
   private neighbours(index: number): TeachingWeek[] {

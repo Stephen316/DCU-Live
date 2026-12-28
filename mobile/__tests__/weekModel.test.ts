@@ -95,6 +95,31 @@ describe('Week model', () => {
     expect(m.status(lectureWed).isFlagged).toBe(false);
   });
 
+  test('export waits for the calendar even when opened before the timetable', async () => {
+    jest.useFakeTimers({ now: at(2026, 9, 23, 8), doNotFake: ['setTimeout', 'setImmediate', 'nextTick', 'queueMicrotask'] });
+    const { model } = await setup([lectureWed]);
+    const m = model();
+    expect(m.cachedRemainingEvents()).toBeNull();
+    const starting = m.start();
+    expect((await m.remainingEvents()).map((e) => e.id)).toEqual(['lec']);
+    await starting;
+  });
+
+  test('a later week is checked for a new room and cancellations on each export', async () => {
+    jest.useFakeTimers({ now: at(2026, 9, 23, 8), doNotFake: ['setTimeout', 'setImmediate', 'nextTick', 'queueMicrotask'] });
+    const { services, model } = await setup([lectureWed, nextWeek]);
+    const m = model();
+    await m.start();
+    const eventKey = CancellationRules.eventKey(nextWeek);
+    const before = await m.exportEvents();
+    services.verdicts.verdicts = async () => [{ eventKey, state: 'moved', roomOverride: 'S205' }];
+    const after = await m.exportEvents();
+    expect(after.map((e) => e.id)).toEqual(before.map((e) => e.id));
+    expect(after[1].locations).toEqual(['S205']);
+    services.verdicts.verdicts = async () => [{ eventKey, state: 'cancelled' }];
+    expect((await m.exportEvents()).map((e) => e.id)).toEqual(['lec']);
+  });
+
   test('Friday evening opens on Monday of the next week', async () => {
     jest.useFakeTimers({ now: at(2026, 9, 25, 19), doNotFake: ['setTimeout', 'setImmediate', 'nextTick', 'queueMicrotask'] });
     const { model } = await setup([lectureWed, nextWeek]);

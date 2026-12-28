@@ -7,7 +7,7 @@ import { openCalendarFile } from '../../data/calendarFile';
 import { GoogleCalendar, GoogleSignInCancelled } from '../../data/googleCalendar';
 import { errorMessage } from '../../data/rest';
 import { PrefKey } from '../../data/storage';
-import { useServices, usePrefJSON } from '../../state/hooks';
+import { useModel, useServices, usePrefJSON } from '../../state/hooks';
 import { useWeekModel } from '../../state/root';
 import { BottomCard, ListScroll, PrimaryButton, Row, SecondaryButton, Txt } from '../../ui/components';
 import { light, Space, ThemeContext, useTheme } from '../../ui/theme';
@@ -17,7 +17,7 @@ import { useTabBarClearance } from '../../ui/floatingBar';
 
 type Export =
   | { state: 'loading' }
-  | { state: 'ready'; entries: CalendarEntry[]; ics: string }
+  | { state: 'ready'; revision: number; entries: CalendarEntry[]; ics: string }
   | { state: 'adding'; done: number; total: number }
   | { state: 'added'; count: number }
   | { state: 'failed'; message: string };
@@ -35,14 +35,13 @@ type GoogleLoad = 'loading' | 'ready' | 'failed';
 export function ExportCalendarCard({ visible, onClose, inline = false }: { visible: boolean; onClose: () => void; inline?: boolean }) {
   const theme = useTheme();
   const clearance = useTabBarClearance();
-  const week = useWeekModel();
+  const week = useModel(useWeekModel());
   const { googleCalendar: google } = useServices();
   const [saved] = usePrefJSON<unknown>(PrefKey.classAlerts, null);
   const alerts = ClassAlerts.settings(saved);
-  const [result, setResult] = useState<Export>(() => {
-    const cached = inline && visible ? week.cachedRemainingEvents() : null;
-    return cached ? prepareExport(cached, alerts) : { state: 'loading' };
-  });
+  const [progress, setResult] = useState<Export>({ state: 'loading' });
+  const revision = week.exportRevision;
+  const result: Export = progress.state === 'ready' && progress.revision !== revision ? { state: 'loading' } : progress;
   const [attempt, setAttempt] = useState(0);
   const [googleLoad, setGoogleLoad] = useState<GoogleLoad>(google?.ready ? 'ready' : 'loading');
   /** Bumped on closing, so a Google add still running then can't write into the next opening. */
@@ -51,9 +50,9 @@ export function ExportCalendarCard({ visible, onClose, inline = false }: { visib
   useEffect(() => {
     if (!visible || result.state !== 'loading') return;
     let current = true;
-    week.remainingEvents()
+    week.exportEvents()
       .then((events) => {
-        if (current) setResult(prepareExport(events, alerts));
+        if (current) setResult(prepareExport(events, alerts, revision));
       })
       .catch((error) => {
         if (current) setResult({ state: 'failed', message: errorMessage(error, "Couldn't load the rest of the year.") });
@@ -63,7 +62,7 @@ export function ExportCalendarCard({ visible, onClose, inline = false }: { visib
     };
     // `alerts` is read fresh on each opening; a change while the card is up can wait.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, attempt, week, result.state]);
+  }, [visible, attempt, week, revision, result.state]);
 
   const prepareGoogle = () => google?.prepare().then(() => setGoogleLoad('ready'), () => setGoogleLoad('failed'));
   useEffect(() => {
@@ -138,7 +137,7 @@ export function ExportCalendarCard({ visible, onClose, inline = false }: { visib
       </View>
       </Row>
       </SettingsSection>
-      <SettingsSection header={empty ? undefined : 'Export options'} footer={empty ? undefined : 'Exports are a snapshot. Export again after timetable changes.'}>
+      <SettingsSection header={empty ? undefined : 'Export options'} footer={empty ? undefined : 'File imports are snapshots. Use a separate calendar and replace the old import if your calendar app keeps duplicates.'}>
       <ThemeContext.Provider value={theme.scheme === 'dark' ? { ...theme, accent: light.accent } : theme}>
       <View style={styles.buttons}>
         {empty ? <SecondaryButton title="Refresh classes" onPress={retry} /> : result.state === 'failed' ? (
@@ -201,8 +200,8 @@ function ExportChoices({ count, googleLoad, onFile, onGoogle }: {
   );
 }
 
-function prepareExport(events: TimetableEvent[], alerts: AlertSettings): Export {
-  return { state: 'ready', entries: CalendarExport.entries(events, alerts), ics: CalendarExport.ics(events, alerts, new Date()) };
+function prepareExport(events: TimetableEvent[], alerts: AlertSettings, revision: number): Export {
+  return { state: 'ready', revision, entries: CalendarExport.entries(events, alerts), ics: CalendarExport.ics(events, alerts, new Date()) };
 }
 
 /** "each with an alert 15 minutes before", as Notifications has it set. */

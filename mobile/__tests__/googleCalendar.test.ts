@@ -86,13 +86,27 @@ describe('Add to Google Calendar: the calendar', () => {
     prefs.set(PrefKey.googleCalendar, 'cal1');
     const again = fakeGoogle(() => ({ status: 200 }));
     await new GoogleCalendar('client', prefs, again.fetchFn).add('token', entries, () => undefined);
-    expect(again.calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET /calendars/cal1', 'POST /calendars/cal1/events/import', 'POST /calendars/cal1/events/import']);
+    expect(again.calls[1].path).toMatch(/^\/calendars\/cal1\/events\?/);
+    expect(again.calls.slice(2).map((c) => `${c.method} ${c.path}`)).toEqual([ 'POST /calendars/cal1/events/import', 'POST /calendars/cal1/events/import']);
 
     const gone = fakeGoogle((method, path) =>
       path === '/calendars/cal1' ? { status: 404 } : method === 'POST' && path === '/calendars' ? { status: 200, body: { id: 'cal2' } } : { status: 200 });
     await new GoogleCalendar('client', prefs, gone.fetchFn).add('token', entries, () => undefined);
     expect(gone.calls.filter((c) => c.path.endsWith('/import')).every((c) => c.path === '/calendars/cal2/events/import')).toBe(true);
     expect(prefs.get(PrefKey.googleCalendar)).toBe('cal2');
+  });
+
+  test('re-exporting a changed room patches the original Google event even on page two', async () => {
+    const prefs = new Prefs(new MemoryKV());
+    prefs.set(PrefKey.googleCalendar, 'cal1');
+    const google = fakeGoogle((_, path) => {
+      if (path.includes('pageToken=')) return { status: 200, body: { items: [{ id: 'existing', iCalUID: entries[0].uid }] } };
+      return { status: 200, body: path.includes('?') ? { nextPageToken: 'next' } : {} };
+    });
+    await new GoogleCalendar('client', prefs, google.fetchFn).add('token', [{ ...entries[0], place: 'New room' }], jest.fn());
+    expect(google.calls.filter((call) => call.method !== 'GET')).toEqual([
+      { method: 'PATCH', path: '/calendars/cal1/events/existing', body: expect.objectContaining({ location: 'New room' }) },
+    ]);
   });
 
   test('tries a class again after a rate limit, and stops at a refusal', async () => {

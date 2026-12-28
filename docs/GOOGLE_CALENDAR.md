@@ -13,7 +13,8 @@ Export to Calendar card opens
 Tap "Add to Google Calendar"
   GoogleCalendar.signIn()       Google's window: pick an account, allow the one scope
   GoogleCalendar.add()          POST /calendars (first time only) → "DCU Live"
-                                POST /calendars/{id}/events/import, 4 at a time
+                                GET /calendars/{id}/events for a saved calendar
+                                PATCH matching events, POST /events/import for new ones, 4 at a time
 ```
 
 - **Scope**: `https://www.googleapis.com/auth/calendar.app.created` only. The app can make
@@ -21,8 +22,8 @@ Tap "Add to Google Calendar"
 - **No server.** The browser talks to Google directly. The token lives in memory for the
   import and is never saved. Only the new calendar's ID is kept, under the
   `pref:googleCalendar` key, so adding again fills the same calendar.
-- **No duplicates.** Each class is imported under the same `iCalUID` as the `.ics` file's
-  `UID` (`<event id>@dcu-timetable`), so a second export updates the classes in place. A class
+- **Re-export.** In the saved calendar, match each class by the same `iCalUID` as the
+  `.ics` file's `UID` (`<event id>@dcu-timetable`) and update its Google event ID in place. A class
   dropped from the timetable stays in Google, the same as with the file.
 - **Alerts** are the student's own (Notifications settings), as popup reminders. "None" is no
   reminders, not Google's default.

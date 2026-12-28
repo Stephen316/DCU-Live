@@ -103,8 +103,23 @@ export class GoogleCalendar {
 
   /** Every class into the app's calendar, a few at a time; `onProgress` hears each one land. */
   async add(token: string, entries: CalendarEntry[], onProgress: (done: number) => void): Promise<void> {
-    const calendarId = await this.calendar(token);
-    const path = `/calendars/${encodeURIComponent(calendarId)}/events/import`;
+    const { id, existing } = await this.calendar(token);
+    const path = `/calendars/${encodeURIComponent(id)}/events`;
+    const stored = new Map<string, string>();
+    // An import alone is not an update guarantee. Read the app calendar once,
+    // including subsequent pages, and update the exact Google event by its ID.
+    if (existing) {
+      let pageToken: string | undefined;
+      do {
+        const query = 'maxResults=2500&fields=nextPageToken,items(id,iCalUID)' +
+          (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '');
+        const page = await this.request(token, 'GET', `${path}?${query}`) as {
+          items?: { id: string; iCalUID: string }[]; nextPageToken?: string;
+        };
+        for (const item of page.items ?? []) stored.set(item.iCalUID, item.id);
+        pageToken = page.nextPageToken;
+      } while (pageToken);
+    }
     const queue = [...entries];
     let done = 0;
     let failed = false;
@@ -112,7 +127,16 @@ export class GoogleCalendar {
       while (!failed && queue.length > 0) {
         const entry = queue.shift() as CalendarEntry;
         try {
-          await this.request(token, 'POST', path, GoogleCalendarRules.event(entry));
+          const body = GoogleCalendarRules.event(entry);
+          const eventId = stored.get(entry.uid);
+          if (eventId) {
+            const { summary, start, end, reminders } = body;
+            await this.request(token, 'PATCH', `${path}/${encodeURIComponent(eventId)}`, {
+              summary, start, end, reminders, location: body.location ?? '', description: body.description ?? '',
+            });
+          } else {
+            await this.request(token, 'POST', `${path}/import`, body);
+          }
         } catch (error) {
           failed = true;
           throw error;
@@ -124,7 +148,7 @@ export class GoogleCalendar {
   }
 
   /** The calendar made here before, if it's still there in this Google account; a new one if not. */
-  private async calendar(token: string): Promise<string> {
+  private async calendar(token: string): Promise<{ id: string; existing: boolean }> {
     const saved = this.prefs.get(PrefKey.googleCalendar);
     if (saved) {
       const found = await this.request(token, 'GET', `/calendars/${encodeURIComponent(saved)}`).then(() => true, (error) => {
@@ -132,7 +156,7 @@ export class GoogleCalendar {
         if (error instanceof GoogleAPIError && (error.status === 404 || error.status === 403)) return false;
         throw error;
       });
-      if (found) return saved;
+      if (found) return { id: saved, existing: true };
     }
     const created = await this.request(token, 'POST', '/calendars', {
       summary: CalendarExport.calendarName,
@@ -141,11 +165,11 @@ export class GoogleCalendar {
     }) as { id?: unknown };
     if (typeof created.id !== 'string') throw new Error("Google Calendar didn't make the calendar. Try again.");
     this.prefs.set(PrefKey.googleCalendar, created.id);
-    return created.id;
+    return { id: created.id, existing: false };
   }
 
   /** One API call, waited out and tried again while Google says it's busy. */
-  private async request(token: string, method: 'GET' | 'POST', path: string, body?: unknown): Promise<unknown> {
+  private async request(token: string, method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown): Promise<unknown> {
     for (let attempt = 1; ; attempt++) {
       const response = await this.fetchFn(`${API}${path}`, {
         method,
