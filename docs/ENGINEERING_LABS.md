@@ -26,10 +26,10 @@ the same name are asked which subgroup they're in, and never shown each other's 
 profile drives a personal **Year-1 Engineering timetable** with no programme picking:
 
 - `ProfileTimetableSource` fetches the shared module set (`EngineeringYear1.json` →
-  EEG1000/1001/1002/1004/1006/1007/1017) via the Module API and combines them.
-- It **drops the generic lab slots** for the rotation modules and **injects the student's
-  own rotation sessions** (from `EngineeringLabRotation.json`, filtered to their group),
-  in the correct rooms.
+  EEG1000–EEG1008 and EEG1017) via the Module API and combines them.
+- In weeks with rotation sessions, it replaces the rotation modules' generic practicals
+  with the student's own group sessions. This includes weeks when one lab is off because
+  it runs fortnightly. In weeks with no rotation sessions, it keeps DCU's practicals.
 - Anyone not in the class list can tap **"Choose a programme instead"** to fall back to the
   normal programme search.
 - When an admin uploads a corrected list, its version moves, and the app resolves the

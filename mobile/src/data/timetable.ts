@@ -40,6 +40,17 @@ export function currentRotation(cache: LabRotationCache): LabRotation | null {
 
 // MARK: - A profile's timetable
 
+/** Match both the DCU week number and its Dublin dates. Week numbers repeat each year. */
+function rotationWeeks(rotation: LabRotation, weeks: TeachingWeek[]) {
+  return weeks.map((week) => {
+    const start = DublinTime.dateString(week.firstDay);
+    const end = new Date(Date.parse(start) + 7 * DAY).toISOString().slice(0, 10);
+    const contains = (date: string) => date >= start && date < end;
+    const sessions = rotation.sessions.filter((s) => s.week === week.number && contains(s.date));
+    return { contains, sessions };
+  }).filter((week) => week.sessions.length > 0);
+}
+
 /**
  * Builds a Year-1 Engineering student's personal timetable: the shared EEG module set, with
  * the generic lab slots replaced by the student's own lab rotation (by group).
@@ -68,13 +79,17 @@ export class ProfileTimetableSource implements TimetableSource {
     // source is alive, and the reload that follows must see it.
     const rotation = currentRotation(this.rotationCache);
     if (rotation) {
-      // Drop the generic lab slots for the rotation modules — the student's real labs come
-      // from their group's rotation, not the all-groups timetable slot.
+      // Labs alternate, so the whole rotation determines whether a week is covered,
+      // even when a particular module or group has that week off.
+      const covered = rotationWeeks(rotation, weeks);
       const rotationModules = LabRotations.moduleCodes(rotation);
-      events = events.filter((e) => !(rotationModules.has(e.activity.moduleCode ?? '') && e.activity.kind === 'P'));
-      const wanted = new Set(weeks.map((w) => w.number));
-      const sessions = LabRotations.sessionsForGroup(rotation, this.profile.group).filter((s) => wanted.has(s.week));
-      for (const session of sessions) {
+      events = events.filter((e) => {
+        if (e.activity.kind !== 'P' || !rotationModules.has(e.activity.moduleCode ?? '')) return true;
+        const date = DublinTime.dateString(e.start);
+        return !covered.some((week) => week.contains(date));
+      });
+      for (const session of covered.flatMap((week) => week.sessions)) {
+        if (!session.groups.includes(this.profile.group)) continue;
         const event = this.rotationEvent(session, rotation);
         if (event) events.push(event);
       }
@@ -94,9 +109,9 @@ export class ProfileTimetableSource implements TimetableSource {
   async otherEvents(_category: TimetableCategory, weeks: TeachingWeek[]): Promise<TimetableEvent[]> {
     const rotation = currentRotation(this.rotationCache);
     if (!rotation) return [];
-    const wanted = new Set(weeks.map((w) => w.number));
-    return rotation.sessions
-      .filter((s) => wanted.has(s.week) && !s.groups.includes(this.profile.group))
+    return rotationWeeks(rotation, weeks)
+      .flatMap((week) => week.sessions)
+      .filter((s) => !s.groups.includes(this.profile.group))
       .flatMap((s) => this.rotationEvent(s, rotation, false) ?? []);
   }
 
