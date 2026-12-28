@@ -108,7 +108,10 @@ export function TimetableScreen({ mode, owner = false }: { mode: 'day' | 'week';
     const sub = AppState.addEventListener('change', (next) => {
       if (lastAppState.current === 'background' && next === 'active') model.resetToDefaultDay();
       // Alerts that have fired make room for later ones under iOS's limit.
-      if (next === 'active') model.scheduleAlerts();
+      if (next === 'active') {
+        model.scheduleAlerts();
+        void model.reopen();
+      }
       lastAppState.current = next;
     });
     return () => sub.remove();
@@ -118,7 +121,6 @@ export function TimetableScreen({ mode, owner = false }: { mode: 'day' | 'week';
   useEffect(() => (owner ? listenForAlertTaps((id) => router.push({ pathname: '/class/[id]', params: { id } })) : undefined), [owner]);
   useEffect(() => (owner ? listenForMacAlertTaps((id) => router.push({ pathname: '/class/[id]', params: { id } })) : undefined), [owner]);
 
-  useAppEvent('timetableChangesChanged', () => owner && model.reloadChanges());
   useAppEvent('moduleSplitsChanged', () => owner && model.reloadSplits());
   useAppEvent('moduleTitlesChanged', () => owner && model.reloadTitles());
   useAppEvent('moduleAbbreviationsChanged', () => owner && model.reloadAbbreviations());
@@ -298,6 +300,12 @@ export function TimetableScreen({ mode, owner = false }: { mode: 'day' | 'week';
         }
       />
 
+      {model.lastSynced || model.stale ? (
+        <Txt type="caption" color={model.stale ? theme.destructive : theme.inkSecondary} style={{ textAlign: 'center' }} accessibilityLiveRegion="polite">
+          {model.stale ? 'May be out of date. ' : ''}
+          {model.lastSynced ? `Last synced ${model.lastSynced.toLocaleString('en-IE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}
+        </Txt>
+      ) : null}
       <View style={[styles.fill, { flexDirection: 'row' }]}>
         {sidebar ? (
           <View style={{ width: '26%', minWidth: 260, maxWidth: 340 }}>

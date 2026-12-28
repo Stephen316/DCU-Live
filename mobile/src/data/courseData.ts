@@ -447,16 +447,18 @@ export class TimetableChangeCache {
 
 export const TimetableChangeRefresh = {
   /**
-   * True when the course's changes differ from what is cached. A failed request keeps the
+   * True when the course's changes differ from what is cached. Null on failure, keeping the
    * cache: offline must not bring back a class that was removed.
    */
-  async run(courseKey: string, store: TimetableChangeStore, cache: TimetableChangeCache): Promise<boolean> {
+  async run(courseKey: string, store: TimetableChangeStore, cache: TimetableChangeCache,
+    current: () => boolean = () => true): Promise<boolean | null> {
     let fresh: TimetableChange[];
     try {
       fresh = await store.changes(courseKey);
     } catch {
-      return false;
+      return null;
     }
+    if (!current()) return false;
     if (JSON.stringify(fresh) === JSON.stringify(cache.changes(courseKey))) return false;
     cache.store(fresh, courseKey);
     return true;

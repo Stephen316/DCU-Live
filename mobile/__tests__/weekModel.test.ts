@@ -61,6 +61,40 @@ describe('Week model', () => {
     expect(m.loadedModuleKeys).toEqual(['EEG1001', 'EEG1004']);
   });
 
+  test('reopening updates rooms, retains a cancellation through an outage and clears it on recovery', async () => {
+    jest.useFakeTimers({ now: at(2026, 9, 23, 8), doNotFake: ['setTimeout', 'setImmediate', 'nextTick', 'queueMicrotask'] });
+    const data = [lectureWed];
+    const { services, source, model } = await setup(data);
+    const m = model();
+    await m.start();
+    data[0] = { ...lectureWed, locations: ['GLA.S205'] };
+    await m.reopen();
+    expect(m.events[0].locations).toEqual(['GLA.S205']);
+    const eventKey = CancellationRules.eventKey(lectureWed);
+    services.verdicts.verdicts = async () => [{ eventKey, state: 'cancelled' }];
+    await m.reopen();
+    expect(m.status(lectureWed).isFlagged).toBe(true);
+    const last = m.lastSynced;
+    jest.setSystemTime(at(2026, 9, 23, 9));
+    const fetch = source.events.bind(source);
+    services.verdicts.verdicts = async () => { throw new Error('offline'); };
+    source.events = async () => { throw new Error('offline'); };
+    await m.reopen();
+    expect(m.stale).toBe(true);
+    expect(m.lastSynced).toEqual(last);
+    const cold = model();
+    await cold.start();
+    expect(cold.stale).toBe(true);
+    expect(cold.status(lectureWed).isFlagged).toBe(true);
+    expect(m.status(lectureWed).isFlagged).toBe(true);
+    source.events = fetch;
+    services.verdicts.verdicts = async () => [];
+    await m.reopen();
+    expect(m.stale).toBe(false);
+    expect(m.lastSynced).toEqual(new Date());
+    expect(m.status(lectureWed).isFlagged).toBe(false);
+  });
+
   test('Friday evening opens on Monday of the next week', async () => {
     jest.useFakeTimers({ now: at(2026, 9, 25, 19), doNotFake: ['setTimeout', 'setImmediate', 'nextTick', 'queueMicrotask'] });
     const { model } = await setup([lectureWed, nextWeek]);
@@ -218,6 +252,8 @@ describe('Week model', () => {
       await m.start();
       await settle();
       expect(m.events.map((e) => e.id)).toEqual(shown);
+      expect(m.stale).toBe(true);
+      expect(m.lastSynced).toEqual(shown.length ? new Date() : undefined);
     }
   });
 });

@@ -615,7 +615,7 @@ describe('Timetable changes', () => {
     const store = new FakeChangeStore();
     await TimetableChangeRefresh.run('EEG1', store, cache);
     store.failing = true;
-    expect(await TimetableChangeRefresh.run('EEG1', store, cache)).toBe(false);
+    expect(await TimetableChangeRefresh.run('EEG1', store, cache)).toBeNull();
     expect(cache.changes('EEG1')).toEqual(store.list);
   });
 
