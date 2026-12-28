@@ -8,7 +8,7 @@ import {
 } from '../core/profile';
 import { DAY, DublinTime } from '../core/time';
 import {
-  DayOption, restoreEvent, StoredEvent, storeEvent, TeachingWeek, TimetableCategory, TimetableEvent, WeekCalendar,
+  categoryCode, CategoryType, DayOption, restoreEvent, StoredEvent, storeEvent, TeachingWeek, TimetableCategory, TimetableEvent, WeekCalendar,
 } from '../core/timetableEvent';
 import { LabRotationCache } from './courseData';
 import { DCUAPIClient, TimetableSource } from './dcuApi';
@@ -21,7 +21,7 @@ export function bundledRotation(): LabRotation | null {
   return LabRotations.decode(bundledRotationJSON);
 }
 
-/** The Year-1 Engineering module set (codes only). */
+/** Fallback for older profiles when DCU can't resolve the common first year. */
 export function engineeringYear1Modules(): string[] {
   const modules = (engineeringYear1JSON as { modules?: unknown }).modules;
   return Array.isArray(modules) ? modules.filter((m): m is string => typeof m === 'string') : [];
@@ -52,16 +52,17 @@ function rotationWeeks(rotation: LabRotation, weeks: TeachingWeek[]) {
 }
 
 /**
- * Builds a Year-1 Engineering student's personal timetable: the shared EEG module set, with
- * the generic lab slots replaced by the student's own lab rotation (by group).
+ * Personalise the programme timetable so new modules appear as soon as DCU schedules them.
+ * The category shown to the student is also the offline cache key, separate from DCU's ID.
  */
 export class ProfileTimetableSource implements TimetableSource {
-  private readonly moduleCodes = engineeringYear1Modules();
+  private commonEntry: Promise<TimetableCategory | null> | null = null;
 
   constructor(
     private readonly profile: StudentProfile,
     private readonly rotationCache: LabRotationCache,
     private readonly client: DCUAPIClient = new DCUAPIClient(),
+    private readonly programme: TimetableCategory | null = null,
   ) {}
 
   async searchProgrammes(): Promise<TimetableCategory[]> {
@@ -72,8 +73,25 @@ export class ProfileTimetableSource implements TimetableSource {
     return this.client.weekCalendar();
   }
 
+  /** Older profiles predate the programme picker. All six share CE1's first year. */
+  private async baseEvents(weeks: TeachingWeek[]): Promise<TimetableEvent[]> {
+    let programme = this.programme;
+    if (!programme) {
+      this.commonEntry ??= this.client.searchProgrammes('CE1')
+        .then((matches) => matches.find((p) => categoryCode(p).toUpperCase() === 'CE1') ?? null)
+        .catch(() => null);
+      programme = await this.commonEntry;
+      if (!programme) {
+        this.commonEntry = null;
+        return this.client.eventsForModuleCodes(engineeringYear1Modules(), weeks);
+      }
+    }
+    // Older saved selections can lack the category type. A successful empty week is valid.
+    return this.client.events({ ...programme, categoryTypeIdentity: CategoryType.programme }, weeks);
+  }
+
   async events(_category: TimetableCategory, weeks: TeachingWeek[]): Promise<TimetableEvent[]> {
-    let events = await this.client.eventsForModuleCodes(this.moduleCodes, weeks);
+    let events = await this.baseEvents(weeks);
 
     // Read per load: a rotation corrected in the console replaces the cached one while this
     // source is alive, and the reload that follows must see it.

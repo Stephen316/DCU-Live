@@ -138,11 +138,14 @@ export function RootProvider({ children }: { children: ReactNode }) {
   const shell = useMemo<ShellConfig | null>(() => {
     if (flow !== 'shell') return null;
     if (profile) {
+      const audience = TimetableAudience.forProfile(profile, programme ? categoryCode(programme) : null);
+      const picked = audience.programme ? programme : null;
+      const identity = picked ? `profile-${profile.group}-${picked.identity}` : `profile-${profile.group}`;
       return {
         key: `profile:${JSON.stringify(profile)}:${programme?.identity ?? ''}`,
-        programme: { identity: `profile-${profile.group}`, name: 'Year 1 Engineering', categoryTypeIdentity: '' },
-        source: services.sourceOverride ?? new ProfileTimetableSource(profile, services.rotationCache, services.dcu),
-        audience: TimetableAudience.forProfile(profile, programme ? categoryCode(programme) : null),
+        programme: { identity, name: 'Year 1 Engineering', categoryTypeIdentity: '' },
+        source: services.sourceOverride ?? new ProfileTimetableSource(profile, services.rotationCache, services.dcu, picked),
+        audience,
         groupsAssigned: true,
       };
     }

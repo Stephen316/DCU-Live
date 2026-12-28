@@ -16,22 +16,19 @@ so the app carries it as bundled data.
 - Opens on the group the student's profile was matched to; they can pick another letter.
 - Shows their personal lab schedule for the semester: module, day/date, time, per week.
 
-## Profile-first onboarding
+## Matched profiles
 
-On first launch the app shows a **profile creator** (`ProfileCreatorView`). The student
-picks their course from the class lists an admin has uploaded, and the server matches their
-verified DCU address against that list (`resolve_allocation`). If it finds them, a
-`StudentProfile` (name from the address + lab group + rooms) is created. Two students with
-the same name are asked which subgroup they're in, and never shown each other's names. That
-profile drives a personal **Year-1 Engineering timetable** with no programme picking:
+After a student picks a programme, the app checks for a matching class list entry.
+The programme supplies the timetable and the matched profile supplies the lab group and rooms.
 
-- `ProfileTimetableSource` fetches the shared module set (`EngineeringYear1.json` →
-  EEG1000–EEG1008 and EEG1017) via the Module API and combines them.
+- `ProfileTimetableSource` reads the student's selected DCU programme on each timetable
+  refresh. New modules appear when DCU schedules them, including modules outside EEG.
+  For older profiles without a matching selection, it looks up CE1 (Common Entry into
+  Engineering). The bundled `EngineeringYear1.json` is a fallback if that lookup fails.
 - In weeks with rotation sessions, it replaces the rotation modules' generic practicals
   with the student's own group sessions. This includes weeks when one lab is off because
   it runs fortnightly. In weeks with no rotation sessions, it keeps DCU's practicals.
-- Anyone not in the class list can tap **"Choose a programme instead"** to fall back to the
-  normal programme search.
+- Students without a match keep their selected programme timetable.
 - When an admin uploads a corrected list, its version moves, and the app resolves the
   profile again at its next launch (`AllocationRefresh`).
 
