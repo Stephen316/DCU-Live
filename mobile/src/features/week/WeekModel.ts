@@ -74,7 +74,10 @@ export class WeekModel extends Observable {
    */
   private knownStatuses = new Map<string, CancellationStatus>();
   private synced = new Map<number, Date>();
+  /** Weeks to ask DCU for again before relying on them. */
   private staleWeeks = new Set<number>();
+  /** Weeks whose last request failed: only these are worth warning about. */
+  private failedWeeks = new Set<number>();
   private liveRequests = new Map<number, symbol>();
   private staleReports = false;
   private staleChanges = false;
@@ -84,7 +87,7 @@ export class WeekModel extends Observable {
   }
 
   get stale(): boolean {
-    return this.staleReports || this.staleChanges || !!(this.currentWeek && this.staleWeeks.has(this.currentWeek.number));
+    return this.staleReports || this.staleChanges || !!(this.currentWeek && this.failedWeeks.has(this.currentWeek.number));
   }
 
   private rawByWeekNumber = new Map<number, TimetableEvent[]>();
@@ -625,6 +628,7 @@ export class WeekModel extends Observable {
     this.liveRequests.clear();
     this.synced.clear();
     this.staleWeeks.clear();
+    this.failedWeeks.clear();
     this.rawByWeekNumber = new Map();
     this.rawOthersByWeekNumber = new Map();
     await this.loadCurrentWeek();
@@ -780,6 +784,7 @@ export class WeekModel extends Observable {
       for (const week of missing) {
         this.synced.set(week.number, new Date());
         this.staleWeeks.delete(week.number);
+        this.failedWeeks.delete(week.number);
         this.rawByWeekNumber.set(week.number, inWeek(week, fetched));
         if (others) this.rawOthersByWeekNumber.set(week.number, inWeek(week, others));
       }
@@ -864,12 +869,14 @@ export class WeekModel extends Observable {
       const fetchedAt = new Date();
       this.synced.set(week.number, fetchedAt);
       this.staleWeeks.delete(week.number);
+      this.failedWeeks.delete(week.number);
       this.rawByWeekNumber.set(week.number, fetched);
       this.applyFilter();
       await this.services.timetableCache.store({ categoryID: this.programme.identity, weekNumber: week.number, events: fetched, fetchedAt });
     } catch (error) {
       if (this.liveRequests.get(week.number) !== request || this.disposed) return;
       this.staleWeeks.add(week.number);
+      this.failedWeeks.add(week.number);
       this.changed();
       if (isCurrent && this.currentWeek === week && !this.rawByWeekNumber.has(week.number)) {
         this.errorText = errorMessage(error, "Couldn't load this week.");

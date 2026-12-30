@@ -298,3 +298,29 @@ describe('Campus labels', () => {
     expect(m.campusName).toBe(expected);
   });
 });
+
+describe('Refreshing a saved week', () => {
+  const lecture = event('EEG1001[1]OC/L1/01', at(2026, 9, 23, 9), at(2026, 9, 23, 11), { id: 'lec' });
+  beforeEach(() => jest.useFakeTimers({ now: at(2026, 9, 23, 8), doNotFake: ['setTimeout', 'setImmediate', 'nextTick', 'queueMicrotask'] }));
+
+  test('never warns while a launch or reopen is going well, and does once one fails', async () => {
+    const { source, model } = await setup([lecture]);
+    const first = model();
+    await first.start();
+    await settle();
+    first.dispose();
+
+    const m = model();
+    const warned: boolean[] = [];
+    m.subscribe(() => warned.push(m.stale));
+    await m.start();
+    await m.reopen();
+    await settle();
+    expect(warned).not.toContain(true);
+
+    source.events = async () => { throw new Error('offline'); };
+    await m.reopen();
+    expect(m.stale).toBe(true);
+    m.dispose();
+  });
+});
