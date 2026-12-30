@@ -138,8 +138,8 @@ export function TimeGrid({
   /** The day the day view is showing, ringed in the heads. */
   selected?: Date;
   onPick?: (day: Date) => void;
-  cardRef?: Ref<View>;
-  headRef?: Ref<View>;
+  cardRef?: Ref<React.ComponentRef<typeof View>>;
+  headRef?: Ref<React.ComponentRef<typeof View>>;
 }) {
   const theme = useTheme();
   const headerID = React.useId();

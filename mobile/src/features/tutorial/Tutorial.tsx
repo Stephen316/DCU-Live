@@ -1,3 +1,4 @@
+import { webKeyEvent } from '../../ui/accessibility';
 import { router } from 'expo-router';
 import {
   createContext, KeyboardEvent, ReactNode, RefObject, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
@@ -13,6 +14,8 @@ import { Icon, Txt, useReduceMotion } from '../../ui/components';
 import { elevation, Radius, Space, useTheme, withAlpha } from '../../ui/theme';
 import { TutorialVideo } from './TutorialVideo';
 
+type TargetRef = RefObject<Pick<React.ComponentRef<typeof View>, 'measureInWindow'> | null>;
+
 /**
  * The first-run tutorial: the screen dimmed but for one control at a time, an arrow and a
  * card saying what it is. It runs once after an account is created here (`tutorialDue`), and
@@ -25,7 +28,7 @@ import { TutorialVideo } from './TutorialVideo';
 export interface Rect { x: number; y: number; width: number; height: number }
 
 interface TutorialState {
-  register(target: TutorialTarget, ref: RefObject<View | null>): () => void;
+  register(target: TutorialTarget, ref: TargetRef): () => void;
   /** The student did something a step may be waiting for. */
   signal(signal: TutorialSignal): void;
   /** The timetable has its first week, so there are classes to point at. */
@@ -43,9 +46,9 @@ interface TutorialState {
 const TutorialContext = createContext<TutorialState | null>(null);
 
 /** A ref to put on a control the tutorial can point at. `active` false leaves it out. */
-export function useTutorialTarget(target: TutorialTarget, active = true): RefObject<View | null> {
+export function useTutorialTarget(target: TutorialTarget, active = true): RefObject<React.ComponentRef<typeof View> | null> {
   const tutorial = useContext(TutorialContext);
-  const ref = useRef<View | null>(null);
+  const ref = useRef<React.ComponentRef<typeof View> | null>(null);
   useEffect(() => (tutorial && active ? tutorial.register(target, ref) : undefined), [tutorial, target, active]);
   return ref;
 }
@@ -60,13 +63,13 @@ export function useTutorialRect(target: TutorialTarget, rect: Rect | null): void
   useEffect(() => {
     latest.current = rect;
   });
-  const [ref] = useState<RefObject<View | null>>(() => ({
+  const [ref] = useState<TargetRef>(() => ({
     current: {
       measureInWindow: (done: (x: number, y: number, width: number, height: number) => void) => {
         const r = latest.current;
         done(r?.x ?? 0, r?.y ?? 0, r?.width ?? 0, r?.height ?? 0);
       },
-    } as unknown as View,
+    },
   }));
   useEffect(() => (tutorial ? tutorial.register(target, ref) : undefined), [tutorial, target, ref]);
 }
@@ -89,9 +92,9 @@ export function TutorialProvider({ children }: { children: ReactNode }) {
   const [due, setDue] = usePrefBool(PrefKey.tutorialDue);
   const [ready, setReady] = useState(false);
   const [run, setRun] = useState<{ steps: TutorialStep[]; index: number } | null>(null);
-  const targets = useRef(new Map<TutorialTarget, Set<RefObject<View | null>>>());
+  const targets = useRef(new Map<TutorialTarget, Set<TargetRef>>());
   const [dragging, setDragging] = useState(false);
-  const app = useRef<View>(null);
+  const app = useRef<React.ComponentRef<typeof View>>(null);
   // No Today tab on the Mac or a desktop-wide window, so their tour starts on the week.
   const weekFirst = useWeekFirst();
 
@@ -211,7 +214,7 @@ export function TutorialProvider({ children }: { children: ReactNode }) {
 function Overlay({ step, position, targets, onPrimary, onSkip, onMissing, dragging }: {
   step: TutorialStep;
   position: { n: number; total: number };
-  targets: RefObject<Map<TutorialTarget, Set<RefObject<View | null>>>>;
+  targets: RefObject<Map<TutorialTarget, Set<TargetRef>>>;
   onPrimary: () => void;
   onSkip: () => void;
   onMissing: () => void;
@@ -223,7 +226,7 @@ function Overlay({ step, position, targets, onPrimary, onSkip, onMissing, draggi
   const [rect, setRect] = useState<Rect | null>(null);
   const [cardHeight, setCardHeight] = useState(180);
   const [fade] = useState(() => new Animated.Value(0));
-  const heading = useRef<Text>(null);
+  const heading = useRef<React.ComponentRef<typeof Text>>(null);
   const titleID = useId();
   const bodyID = useId();
   const focused = useRef(false);
@@ -460,7 +463,7 @@ function Overlay({ step, position, targets, onPrimary, onSkip, onMissing, draggi
           'aria-modal': modal ? true : undefined,
           'aria-labelledby': titleID,
           'aria-describedby': body ? bodyID : undefined,
-          onKeyDown,
+          onKeyDown: (event) => onKeyDown(webKeyEvent(event)),
         } : {})}
         onLayout={(e) => setCardHeight(e.nativeEvent.layout.height)}
         style={[styles.card, { top: cardTop, left: cardLeft, width: cardWidth, backgroundColor: theme.surface, borderColor: theme.separator }, elevation(theme, 'float')]}

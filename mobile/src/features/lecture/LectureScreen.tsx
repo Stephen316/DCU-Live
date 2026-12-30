@@ -44,7 +44,7 @@ export function LectureScreen({ event, isClashing, known, knownStatus }: {
   /** Non-null while the "are you sure?" card is up, holding the side being reported. */
   const [pendingReport, setPendingReport] = useState<ReportStance | null>(null);
   const status = model.status;
-  const heading = useRef<Text>(null);
+  const heading = useRef<React.ComponentRef<typeof Text>>(null);
 
   useFocusEffect(useCallback(() => {
     if (Platform.OS !== 'web') return;

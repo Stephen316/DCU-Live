@@ -1,12 +1,20 @@
 import { KeyboardEvent, useEffect } from 'react';
-import { AccessibilityInfo, Platform, StyleSheet, Text } from 'react-native';
+import { ViewProps, AccessibilityInfo, Platform, StyleSheet, Text } from 'react-native';
+
+type KeyInput = Parameters<NonNullable<ViewProps['onKeyDown']>>[0];
+
+// React Native Web sends a DOM keyboard event. Native views use a different event shape.
+export function webKeyEvent(event: KeyInput) {
+  return event as unknown as KeyboardEvent<HTMLElement>;
+}
 
 /** Put keyboard behavior on the same controls that respond to touch and accessibility actions. */
 export function choiceKeys(selected: boolean) {
   if (Platform.OS !== 'web') return {};
   return {
     tabIndex: selected ? 0 as const : -1 as const,
-    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+    onKeyDown: (input: KeyInput) => {
+      const event = webKeyEvent(input);
       const control = event.currentTarget;
       const group = control.closest('[role="tablist"], [role="radiogroup"]');
       if (!group || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -37,7 +45,8 @@ export function choiceKeys(selected: boolean) {
 export function spaceKey(onPress: () => void) {
   if (Platform.OS !== 'web') return {};
   return {
-    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+    onKeyDown: (input: KeyInput) => {
+      const event = webKeyEvent(input);
       if (event.key !== ' ') return;
       event.preventDefault();
       if (!event.repeat) onPress();

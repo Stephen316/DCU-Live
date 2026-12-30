@@ -3,7 +3,7 @@ import { LayoutChangeEvent, Platform, View } from 'react-native';
 
 /** Keep the pager and its grid mounted while the browser hides an inactive tab. */
 export function useTimetableWidth() {
-  const ref = useRef<View>(null);
+  const ref = useRef<React.ComponentRef<typeof View>>(null);
   const [width, setWidth] = useState(0);
 
   // Web's first onLayout arrives after paint. Measure both levels before showing the tab.

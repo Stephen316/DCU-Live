@@ -1,3 +1,4 @@
+import { webKeyEvent } from '../../ui/accessibility';
 import { Children, ReactNode, Ref, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Icon, IconName, Txt, useLargeText, useWide } from '../../ui/components';
@@ -18,7 +19,7 @@ export function SettingsLayout({ selected, onSelect, children }: {
   const theme = useTheme();
   const wide = useWide();
   const large = useLargeText();
-  const controls = useRef<Partial<Record<SettingsTab, View | null>>>({});
+  const controls = useRef<Partial<Record<SettingsTab, React.ComponentRef<typeof View> | null>>>({});
   const move = (key: string, current: SettingsTab) => {
     const index = tabs.findIndex((tab) => tab.id === current);
     const next = key === 'Home' ? 0 : key === 'End' ? tabs.length - 1
@@ -49,7 +50,7 @@ export function SettingsLayout({ selected, onSelect, children }: {
 
 function SettingsTabButton({ label, icon, selected, compact, onPress, controlRef, onKey }: {
   label: string; icon: IconName; selected: boolean; compact: boolean; onPress: () => void;
-  controlRef: Ref<View>; onKey: (key: string) => boolean;
+  controlRef: Ref<React.ComponentRef<typeof View>>; onKey: (key: string) => boolean;
 }) {
   const theme = useTheme();
   const [focused, setFocused] = useState(false);
@@ -58,7 +59,7 @@ function SettingsTabButton({ label, icon, selected, compact, onPress, controlRef
       tabIndex: selected ? 0 : -1,
       'aria-selected': selected,
       'aria-controls': 'settings-panel',
-      onKeyDown: (event: React.KeyboardEvent) => { if (onKey(event.key)) event.preventDefault(); },
+      onKeyDown: (event) => { if (onKey(webKeyEvent(event).key)) event.preventDefault(); },
     } : {})} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected }}
       onPress={onPress} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       style={({ pressed }) => [styles.tab, compact && styles.compactTab, {

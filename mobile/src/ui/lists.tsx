@@ -21,7 +21,7 @@ export function ListScroll({
   /** A finger on the list and off it again — the tutorial hides its card meanwhile. */
   onDragChange?: (dragging: boolean) => void;
   /** For scrolling the list to a row of its own accord. */
-  scrollRef?: Ref<ScrollView>;
+  scrollRef?: Ref<React.ComponentRef<typeof ScrollView>>;
   /** The part of the list on screen — how far it's scrolled, and how tall the view is. */
   onViewport?: (offsetY: number, height: number) => void;
 }) {

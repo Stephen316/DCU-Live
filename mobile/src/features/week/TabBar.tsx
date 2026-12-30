@@ -49,7 +49,7 @@ const RAIL_ORDER = ['account', 'week', 'index', 'deadlines'];
  * small bubble to its left.
  */
 function RailTabBar(props: TabBarProps & { warm: (index: number) => void }) {
-  const { state, descriptors, navigation } = props;
+  const { state, descriptors, emitter, navigateToTab } = props;
   const theme = useTheme();
   const rank = (i: number) => {
     const at = RAIL_ORDER.indexOf(state.routes[i].name);
@@ -73,8 +73,8 @@ function RailTabBar(props: TabBarProps & { warm: (index: number) => void }) {
   const go = (slot: number) => {
     const route = state.routes[shown[slot]];
     if (!route) return;
-    const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-    if (shown[slot] !== state.index && !event.defaultPrevented) navigation.navigate(route.name, route.params);
+    const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+    if (shown[slot] !== state.index && !event.defaultPrevented) navigateToTab(route.key);
   };
 
   return (
@@ -177,7 +177,7 @@ function RailTooltip({ name }: { name: string }) {
  * screen by being white on the grey, and behind it the screen fades into the haze.
  */
 function BottomTabBar(props: TabBarProps & { warm: (index: number) => void }) {
-  const { state, descriptors, navigation, insets } = props;
+  const { state, descriptors, emitter, navigateToTab, insets } = props;
   const theme = useTheme();
   const [width, setWidth] = useState(0);
   // A tab hidden with `href: null` (the Week tab on the Mac, where Day is the week) isn't drawn,
@@ -194,8 +194,8 @@ function BottomTabBar(props: TabBarProps & { warm: (index: number) => void }) {
   const go = (slot: number) => {
     const route = state.routes[shown[slot]];
     if (!route) return;
-    const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-    if (shown[slot] !== state.index && !event.defaultPrevented) navigation.navigate(route.name, route.params);
+    const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+    if (shown[slot] !== state.index && !event.defaultPrevented) navigateToTab(route.key);
   };
 
   /** The latest values, for the gesture handlers, which outlive a render. */

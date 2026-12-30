@@ -8,14 +8,14 @@ import { Ionicons } from './Ionicons';
 
 export function Icon({ name, size = 18, color }: { name: IconName; size?: number; color?: ColorValue }) {
   const theme = useTheme();
-  return <Ionicons name={ICONS[name]} size={size} color={color ?? theme.ink} aria-hidden accessibilityElementsHidden importantForAccessibility="no" />;
+  return <Ionicons name={ICONS[name]} size={size} style={{ color: color ?? theme.ink }} aria-hidden accessibilityElementsHidden importantForAccessibility="no" />;
 }
 
 type TypeStyle = keyof typeof Type;
 
 export function Txt({
   type = 'body', color, style, ref, ...rest
-}: TextProps & { type?: TypeStyle; color?: string; style?: StyleProp<TextStyle>; ref?: Ref<Text> }) {
+}: TextProps & { type?: TypeStyle; color?: string; style?: StyleProp<TextStyle>; ref?: Ref<React.ComponentRef<typeof Text>> }) {
   const theme = useTheme();
   return <Text ref={ref} {...rest} style={[Type[type], { color: color ?? theme.ink }, style]} />;
 }
