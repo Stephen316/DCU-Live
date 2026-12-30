@@ -11,6 +11,7 @@ import { startWebUpdateChecks } from '../data/webUpdate';
 import { ServicesContext, usePref } from '../state/hooks';
 import { TutorialProvider } from '../features/tutorial/Tutorial';
 import { RootProvider, useRoot } from '../state/root';
+import { useReduceMotion } from '../ui/basics';
 import { LoadingScreen } from '../ui/LoadingScreen';
 import { rubberBand } from '../ui/rubberBand';
 import { dark, light, ThemeContext } from '../ui/theme';
@@ -124,11 +125,23 @@ function Themed({ children }: { children: ReactNode }) {
  */
 function RootStack() {
   const { flow } = useRoot();
+  const reduceMotion = useReduceMotion();
   const inShell = flow === 'shell';
   // iOS 26 blurs a scroll view's content under the top edge by default, even with no native
   // header there — on our own headers it smeared the top of every screen.
   return (
-    <Stack screenOptions={{ headerShown: false, scrollEdgeEffects: { top: 'hidden' } }}>
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        scrollEdgeEffects: { top: 'hidden' },
+        animation: reduceMotion ? 'none' : 'fade',
+        animationDuration: 150,
+      }}
+      // The web stack switches screens with display: none, so its fade lives in CSS.
+      screenLayout={Platform.OS === 'web' ? ({ children }) => (
+        <div className="app-page">{children}</div>
+      ) : undefined}
+    >
       <Stack.Protected guard={inShell}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="class/[id]" options={{ headerShown: true, title: 'Class', headerBackTitle: 'Back' }} />
