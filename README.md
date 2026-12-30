@@ -209,7 +209,7 @@ accidental imports or a missing font subset before changing the limits in
 
 ## Status
 
-The app was converted from Swift/SwiftUI to React Native (Expo SDK 57). The Swift unit
+The app now runs on React Native with Expo SDK 58. The Swift unit
 tests were ported to Jest and pass. Not yet released from the new codebase.
 
 ## Contributing

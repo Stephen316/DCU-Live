@@ -61,6 +61,9 @@ export async function createAppServices(): Promise<Services> {
     if (process.env.EXPO_PUBLIC_PREVIEW === 'setup') {
       services.prefs.set(PrefKey.studentID, null);
       services.prefs.set(PrefKey.selectedProgramme, null);
+    } else {
+      // The signed-in preview represents a returning student. Keep the tour out of navigation tests.
+      services.prefs.setBool(PrefKey.tutorialOfferedToExisting, true);
     }
     return services;
   }

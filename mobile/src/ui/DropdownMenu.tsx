@@ -13,7 +13,7 @@ export function DropdownMenu({ label, visible, anchor, actions, onClose, align =
   label: string;
   visible: boolean;
   /** The button it hangs from. */
-  anchor: RefObject<View | null>;
+  anchor: RefObject<React.ComponentRef<typeof View> | null>;
   /** Under the button's right edge, or centred under a button in the middle of a bar. */
   align?: 'right' | 'center';
   actions: SheetAction[];

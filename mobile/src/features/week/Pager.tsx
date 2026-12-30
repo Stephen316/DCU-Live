@@ -180,7 +180,7 @@ function useImperativeControl(controlRef: RefObject<PagerControl | null> | undef
  * two-finger swipe on a trackpad. Only for the pager on show: a keypress reaches every
  * mounted one, including the one under a sheet or behind the other tab.
  */
-function useDesktopTurns(clip: RefObject<View | null>, turn: PagerControl['turn']) {
+function useDesktopTurns(clip: RefObject<React.ComponentRef<typeof View> | null>, turn: PagerControl['turn']) {
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     const element = clip.current as unknown as HTMLElement | null;

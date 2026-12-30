@@ -155,7 +155,7 @@ export function AddClassCard({ visible, weekStart, modules, shareCourse, onSetOw
   const [pickingModule, setPickingModule] = useState(false);
   // On by default: a class DCU's timetable has wrong is most often wrong for the whole course.
   const [shared, setShared] = useState(true);
-  const moduleButton = useRef<View>(null);
+  const moduleButton = useRef<React.ComponentRef<typeof View>>(null);
   // iOS ignores a modal presented while another is still animating away, so the next card
   // waits for this one to finish going, with a fallback in case that never comes.
   const pending = useRef<(() => void) | null>(null);

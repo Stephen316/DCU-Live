@@ -1,3 +1,4 @@
+import { AndroidImportance, IosAuthorizationStatus } from 'expo-notifications';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { PlannedAlert } from '../core/classAlerts';
@@ -19,7 +20,7 @@ export class ExpoAlertScheduler implements AlertScheduler {
     if (Platform.OS === 'android') {
       void Notifications.setNotificationChannelAsync(CHANNEL, {
         name: 'Class alerts',
-        importance: Notifications.AndroidImportance.HIGH,
+        importance: AndroidImportance.HIGH,
       }).catch(() => undefined);
     }
   }
@@ -70,7 +71,7 @@ export class ExpoAlertScheduler implements AlertScheduler {
   private static read(status: Notifications.NotificationPermissionsStatus): AlertPermission {
     if (status.granted) return 'granted';
     const ios = status.ios?.status;
-    if (ios === Notifications.IosAuthorizationStatus.PROVISIONAL || ios === Notifications.IosAuthorizationStatus.EPHEMERAL) return 'granted';
+    if (ios === IosAuthorizationStatus.PROVISIONAL || ios === IosAuthorizationStatus.EPHEMERAL) return 'granted';
     return status.canAskAgain && status.status === 'undetermined' ? 'undetermined' : 'denied';
   }
 }

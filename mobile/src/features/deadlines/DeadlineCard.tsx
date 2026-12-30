@@ -67,7 +67,7 @@ export function DeadlineCard({
   const [sweeping, setSweeping] = useState(false);
   const busy = shownTick !== null;
   const ticked = shownTick ?? completed;
-  const checkbox = useRef<View>(null);
+  const checkbox = useRef<React.ComponentRef<typeof View>>(null);
 
   const finishToggle = () => {
     const control = checkbox.current as unknown as HTMLElement | null;

@@ -442,7 +442,7 @@ export function DeadlineForm({
     setAtGroupKey(groupKey);
     setClassesOpen(false);
   };
-  const moduleButton = useRef<View>(null);
+  const moduleButton = useRef<React.ComponentRef<typeof View>>(null);
   const [pickingModule, setPickingModule] = useState(false);
 
   // Filled in each time it opens, so an edit starts from what's saved now, not at first render.

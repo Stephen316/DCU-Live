@@ -44,7 +44,7 @@ export function TimetableScreen({ mode, owner = false }: { mode: 'day' | 'week';
   const showsCalendar = mode === 'week';
   const desktopWeek = useWeekFirst() && showsCalendar;
   const pager = useRef<PagerControl>(null);
-  const screen = useRef<View>(null);
+  const screen = useRef<React.ComponentRef<typeof View>>(null);
   const classTrigger = useRef<string | null>(null);
   const focusDay = useRef(false);
   const pageIndex = showsCalendar ? model.weekIndex : WeekdayIndex.flat(model.weekIndex, model.dayIndex);

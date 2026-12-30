@@ -50,7 +50,7 @@ export function DeadlinesScreen() {
   const [adding, setAdding] = useState(false);
   const addButton = useTutorialTarget('addDeadline');
 
-  const filterButton = useRef<View>(null);
+  const filterButton = useRef<React.ComponentRef<typeof View>>(null);
   const [filterOpen, setFilterOpen] = useState(false);
   const moduleChoices = model.modulesWithDeadlines
     .map((key) => ({ key, name: week.moduleName(key) }))
@@ -63,7 +63,7 @@ export function DeadlinesScreen() {
   // Pending and Completed are one list split by this student's own ticks. Completed also ends
   // with Past: everything whose day is over, ticked or not, for the fortnight the server keeps it.
   const [tab, setTab] = useState<'pending' | 'completed'>('pending');
-  const activeTab = useRef<View>(null);
+  const activeTab = useRef<React.ComponentRef<typeof View>>(null);
   const [completionMessage, setCompletionMessage] = useState('');
   const added = model.justAdded
     ? model.sections.flatMap((group) => group.deadlines).find((deadline) => deadline.id === model.justAdded)
