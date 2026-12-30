@@ -6,6 +6,7 @@ import { TimetableEvent } from '../../core/timetableEvent';
 import { openCalendarFile } from '../../data/calendarFile';
 import { GoogleCalendar, GoogleSignInCancelled } from '../../data/googleCalendar';
 import { errorMessage } from '../../data/rest';
+import { holdWebUpdate } from '../../data/webUpdate';
 import { PrefKey } from '../../data/storage';
 import { useModel, useServices, usePrefJSON } from '../../state/hooks';
 import { useWeekModel } from '../../state/root';
@@ -96,6 +97,8 @@ export function ExportCalendarCard({ visible, onClose, inline = false }: { visib
   const addToGoogle = (entries: CalendarEntry[]) => {
     if (!google) return;
     if (googleLoad === 'failed') return loadGoogleAgain();
+    // Google's window sends this page to the background: coming back mustn't reload it.
+    const release = holdWebUpdate();
     const signedIn = google.signIn();
     const mine = opening.current;
     const update = (next: Export) => {
@@ -111,7 +114,8 @@ export function ExportCalendarCard({ visible, onClose, inline = false }: { visib
         // Closing Google's window leaves the choice as it was.
         if (error instanceof GoogleSignInCancelled) return;
         update({ state: 'failed', message: errorMessage(error, "Couldn't add the classes to Google Calendar.") });
-      });
+      })
+      .finally(release);
   };
 
   const classes = (n: number) => (n === 1 ? '1 class' : `${n} classes`);
