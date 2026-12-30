@@ -185,11 +185,21 @@ edit them by hand.
 ```bash
 scripts/ci.sh          # both
 scripts/ci.sh web      # console: lint, then a production build (type-checks every file)
-scripts/ci.sh mobile   # app: type-check, lint, 278 unit tests, and a full bundle
+scripts/ci.sh mobile   # app: type-check, lint, unit tests, bundle size and Chrome smoke tests
 ```
 
 On push to `main` and on pull requests, `.github/workflows/web.yml` and `mobile.yml` run
-the same script, each only when its own files change.
+the same commands when relevant files change. The mobile jobs run in parallel.
+From `mobile/`, rerun one with `npm run ci:check`, `npm run ci:bundle` or `npm run ci:browser`.
+
+The browser check uses installed Google Chrome and sample data. It opens phone and
+desktop layouts, navigates to Deadlines and Account, then reloads offline. On
+failure, look in `build/ci/screenshots/` or the GitHub Actions artifacts.
+
+The production export and Pages deployment check startup JavaScript (500 KB
+gzipped across scripts in the HTML) and bundled fonts (40 KB total). Check for
+accidental imports or a missing font subset before changing the limits in
+`mobile/scripts/check-bundle.mjs`.
 
 ## Docs
 

@@ -47,6 +47,7 @@
     "eslint-config-expo": "^57.0.2",
     "jest": "^29.7.0",
     "jest-expo": "^57.0.5",
+    "playwright-core": "1.66.1",
     "tailwindcss": "^4.3.5",
     "typescript": "~6.0.3"
   },
@@ -56,6 +57,9 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "test": "jest",
+    "ci:check": "tsc --noEmit && eslint . && jest --ci --maxWorkers=2",
+    "ci:bundle": "EXPO_OFFLINE=1 EXPO_NO_DOTENV=1 EXPO_PUBLIC_PREVIEW=0 expo export --clear -p web --output-dir ../build/ci/mobile-web && node scripts/check-bundle.mjs",
+    "ci:browser": "mkdir -p ../build/ci/metro-preview && TMPDIR=\"$PWD/../build/ci/metro-preview\" EXPO_OFFLINE=1 EXPO_NO_DOTENV=1 EXPO_PUBLIC_PREVIEW=1 expo export --clear -p web --output-dir ../build/ci/preview && node scripts/smoke.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
     "build:icons": "python3 scripts/subset-icons.py",
