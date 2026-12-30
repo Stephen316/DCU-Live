@@ -8,6 +8,14 @@ import { AppState, Platform } from 'react-native';
  * build is up.
  */
 export const WebUpdate = {
+  /** Metro emits separate runtime and shared scripts. Either can change independently. */
+  startupFiles(html: string): string[] {
+    if (!WebUpdate.entryScript(html)) return [];
+    return [...new Set(Array.from(html.matchAll(
+      /(?:src|href)="[^"]*?(_expo\/static\/(?:js\/web\/(?:entry|__common|__expo-metro-runtime)-[0-9a-f]+\.js|css\/[^"/]+\.css))"/g,
+    ), match => match[1]))];
+  },
+
   /** The built code file a page loads. Null in development, where nothing is built. */
   entryScript(html: string): string | null {
     return /_expo\/static\/js\/web\/entry-[0-9a-f]+\.js/.exec(html)?.[0] ?? null;
@@ -39,7 +47,7 @@ export function webAppRoot(): string {
  */
 export function startWebUpdateChecks(): () => void {
   if (Platform.OS !== 'web' || typeof document === 'undefined') return () => undefined;
-  const running = WebUpdate.entryScript(document.documentElement.innerHTML);
+  const running = WebUpdate.startupFiles(document.documentElement.innerHTML).join() || null;
   if (running === null) return () => undefined;
 
   const typing = () => document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA';
@@ -50,14 +58,17 @@ export function startWebUpdateChecks(): () => void {
       const response = await fetch(root, { cache: 'no-store' });
       if (!response.ok) return;
       const page = response.clone();
-      const live = WebUpdate.entryScript(await response.text());
+      const files = WebUpdate.startupFiles(await response.text());
+      const live = files.join() || null;
       if (!WebUpdate.shouldReload(running, live, sessionStorage.getItem(TRIED_KEY))) return;
       // Its code downloaded first, while this build carries on, so the reload starts it from
       // the offline copy (public/sw.js keeps what it fetches) instead of a blank screen
       // waiting on the download. A failed download leaves this build running for next time.
-      const code = await fetch(new URL(live!, root).href);
-      if (!code.ok) return;
-      await code.blob();
+      await Promise.all(files.map(async file => {
+        const response = await fetch(new URL(file, root).href);
+        if (!response.ok) throw new Error('Missing startup file');
+        await response.blob();
+      }));
       // They may have started typing while it downloaded.
       if (typing()) return;
       // The offline copy opens before the network, so the reload needs the new page in it.

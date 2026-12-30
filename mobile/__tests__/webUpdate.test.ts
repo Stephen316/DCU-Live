@@ -22,3 +22,19 @@ describe('Web build updates', () => {
     expect(WebUpdate.shouldReload(running, null, null)).toBe(false);
   });
 });
+
+test('tracks split startup scripts and styles once, excluding lazy routes', () => {
+  const html = `
+    <link rel="preload" href="/app/_expo/static/css/index-abc.css">
+    <link rel="stylesheet" href="/app/_expo/static/css/index-abc.css">
+    <script src="/app/_expo/static/js/web/__expo-metro-runtime-aaa.js"></script>
+    <script src="/app/_expo/static/js/web/__common-bbb.js"></script>
+    ${page('ccc')}
+    <script src="/app/_expo/static/js/web/account-ddd.js"></script>`;
+  expect(WebUpdate.startupFiles(html)).toEqual([
+    '_expo/static/css/index-abc.css',
+    '_expo/static/js/web/__expo-metro-runtime-aaa.js',
+    '_expo/static/js/web/__common-bbb.js',
+    '_expo/static/js/web/entry-ccc.js',
+  ]);
+});

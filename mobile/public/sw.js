@@ -25,21 +25,28 @@ const BUILT = /^(_expo\/static\/|assets\/)/;
  */
 const NOT_THE_APP = /^(signup\/?|verify\.html)(\?|$)/;
 
-/**
- * Everything a page needs to start: its code file and the files that names. The code comes
- * from the copy when it's there — only a new build downloads it.
- */
+/** Expo can split startup across Metro's runtime, shared code and the entry script. */
 async function filesFor(pageText, cache) {
-  const entry = /_expo\/static\/js\/web\/entry-[0-9a-f]+\.js/.exec(pageText)?.[0];
-  if (!entry) return null;
-  const url = new URL(entry, ROOT).href;
-  const code = (await cache.match(url)) ?? (await fetchBuilt(url));
-  if (!code.ok) return null;
-  const codeText = await code.clone().text();
-  // The code names its other files by full path: the lazily loaded chunks and every asset.
+  const paths = new Set(Array.from(
+    pageText.matchAll(/(?:src|href)="[^"]*?(_expo\/static\/(?:js\/web|css)\/[^"/]+\.(?:js|css))"/g),
+    match => match[1],
+  ));
+  if (![...paths].some(path => /\/entry-[0-9a-f]+\.js$/.test(path))) return null;
+
+  // Discover lazy chunks and assets in every startup script, including shared code.
   const named = new RegExp(`"${ROOT.pathname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}((?:_expo/static/js/web/|assets/)[^"]+)"`, 'g');
-  const paths = new Set([...codeText.matchAll(named)].map((m) => m[1]));
-  return { entry, code, paths: [...paths] };
+  const scripts = [...paths].filter(path => path.endsWith('.js'));
+  await Promise.all(scripts.map(async path => {
+    const url = new URL(path, ROOT).href;
+    let code = await cache.match(url);
+    if (!code) {
+      code = await fetchBuilt(url);
+      if (!code.ok) throw new Error('Missing startup script: ' + path);
+      await cache.put(url, code.clone());
+    }
+    for (const match of (await code.text()).matchAll(named)) paths.add(match[1]);
+  }));
+  return paths;
 }
 
 /**
@@ -60,19 +67,19 @@ async function save(pageResponse) {
   const pageText = await pageResponse.clone().text();
   const files = await filesFor(pageText, cache);
   if (!files) return;
-  await cache.put(new URL(files.entry, ROOT).href, files.code);
-  for (const path of [...files.paths, 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-192-dark.png', 'favicon.ico']) {
+  for (const path of [...files, 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-192-dark.png', 'favicon.ico']) {
     const url = new URL(path, ROOT).href;
     if (await cache.match(url)) continue;
     const response = await (BUILT.test(path) ? fetchBuilt(url) : fetch(url)).catch(() => null);
     if (response?.ok) await cache.put(url, response);
+    else if (BUILT.test(path)) return;
   }
   await cache.put(PAGE, pageResponse);
 
   // Another build's code is never asked for again. Assets are kept: most outlive a build.
-  const keep = new Set([files.entry, ...files.paths].map((p) => new URL(p, ROOT).href));
+  const keep = new Set([...files].map((p) => new URL(p, ROOT).href));
   for (const request of await cache.keys()) {
-    if (request.url.startsWith(new URL('_expo/static/js/', ROOT).href) && !keep.has(request.url)) await cache.delete(request);
+    if (request.url.startsWith(new URL('_expo/static/', ROOT).href) && !keep.has(request.url)) await cache.delete(request);
   }
 }
 
