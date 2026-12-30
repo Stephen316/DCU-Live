@@ -323,4 +323,18 @@ describe('Refreshing a saved week', () => {
     expect(m.stale).toBe(true);
     m.dispose();
   });
+
+  test('an edit outdates a prepared export, and preparing one does not', async () => {
+    const { model } = await setup([lecture]);
+    const m = model();
+    await m.start();
+    await settle();
+    const before = m.exportRevision;
+    await m.exportEvents();
+    expect(m.exportRevision).toBe(before);
+    m.edit('remove', 'once', lecture);
+    expect(m.exportRevision).toBeGreaterThan(before);
+    expect(await m.exportEvents()).toEqual([]);
+    m.dispose();
+  });
 });

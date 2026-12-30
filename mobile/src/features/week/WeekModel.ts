@@ -570,6 +570,7 @@ export class WeekModel extends Observable {
   reloadChanges(): void {
     if (!this.audience) return;
     this.changes = this.services.changeCache.changes(this.audience.courseKey);
+    this.exportRevision++;
     this.applyFilter();
     this.publishWidgetSnapshot();
   }
@@ -577,6 +578,7 @@ export class WeekModel extends Observable {
   /** Re-read the saved splits after a refresh downloaded new ones. */
   reloadSplits(): void {
     this.splits = this.services.splitCache.splits();
+    this.exportRevision++;
     this.applyFilter();
     this.publishWidgetSnapshot();
   }
@@ -584,6 +586,7 @@ export class WeekModel extends Observable {
   /** Re-read the saved headings after a refresh downloaded new ones. */
   reloadTitles(): void {
     this.titles = this.services.titleCache.titles();
+    this.exportRevision++;
     this.applyFilter();
     this.publishWidgetSnapshot();
   }
@@ -603,6 +606,7 @@ export class WeekModel extends Observable {
   /** Re-read the classes set at a time of the student's own. */
   reloadCustomClasses(): void {
     this.customClasses = TimetableEditStore.customClasses(this.services.prefs);
+    this.exportRevision++;
     this.applyFilter();
     this.publishWidgetSnapshot();
   }
@@ -610,6 +614,7 @@ export class WeekModel extends Observable {
   /** Re-read the student's own edits: they added or dropped a class. */
   reloadEdits(): void {
     this.edits = TimetableEditStore.edits(this.services.prefs);
+    this.exportRevision++;
     this.applyFilter();
     this.publishWidgetSnapshot();
   }
@@ -620,6 +625,7 @@ export class WeekModel extends Observable {
    */
   reloadAbbreviations(): void {
     this.abbreviations = this.services.abbreviationCache.abbreviations();
+    this.exportRevision++;
     this.applyFilter();
   }
 
@@ -629,12 +635,14 @@ export class WeekModel extends Observable {
     this.synced.clear();
     this.staleWeeks.clear();
     this.failedWeeks.clear();
+    this.exportRevision++;
     this.rawByWeekNumber = new Map();
     this.rawOthersByWeekNumber = new Map();
     await this.loadCurrentWeek();
   }
 
   private reopening?: Promise<void>;
+  /** Moves on whenever an export already prepared may no longer match the timetable. */
   exportRevision = 0;
 
   reopen(): Promise<void> {
