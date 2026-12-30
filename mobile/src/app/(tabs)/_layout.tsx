@@ -2,7 +2,7 @@ import { Tabs } from 'expo-router';
 import { Platform, View } from 'react-native';
 import { DeadlinesProvider } from '../../features/deadlines/DeadlinesTab';
 import { TabBar } from '../../features/week/TabBar';
-import { Icon } from '../../ui/components';
+import { Icon, useReduceMotion } from '../../ui/components';
 import { DesktopRail, useDesktopRail, useRailBalance, useWeekFirst } from '../../ui/floatingBar';
 
 /** The tabs that draw the week grid when the rail is up: the front page, and the week tab. */
@@ -22,6 +22,7 @@ function TabScreens() {
   const weekFirst = useWeekFirst();
   const rail = useDesktopRail();
   const balance = useRailBalance();
+  const reduceMotion = useReduceMotion();
   return (
     <Tabs
       // In a browser every tab switch would otherwise add a page to its history, and on a phone
@@ -42,6 +43,7 @@ function TabScreens() {
       ) : undefined}
       screenOptions={({ route }) => ({
         headerShown: false,
+        animation: reduceMotion ? 'none' : 'fade',
         sceneStyle: rail ? { marginRight: DesktopRail.width, marginLeft: WEEK_ROUTES.has(route.name) ? balance : 0 } : undefined,
       })}
       tabBar={(props) => <TabBar {...props} />}
