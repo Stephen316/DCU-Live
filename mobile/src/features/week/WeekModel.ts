@@ -9,7 +9,7 @@ import { ClashDetector, DefaultDay } from '../../core/schedule';
 import { addDays, startOfDay } from '../../core/time';
 import { ModuleTitle, ModuleTitles, TeachingWeek, TimetableCategory, TimetableEvent, WeekCalendar } from '../../core/timetableEvent';
 import { ModuleAbbreviation, ModuleAbbreviations } from '../../core/abbreviations';
-import { EditRepeat, TimetableEdit, TimetableEdits } from '../../core/timetableEdits';
+import { EditedWeek, EditRepeat, TimetableEdit, TimetableEdits } from '../../core/timetableEdits';
 import { PushTargetsRules } from '../../core/webPush';
 import { errorMessage } from '../../data/rest';
 import { userEmail } from '../../data/session';
@@ -74,6 +74,8 @@ export class WeekModel extends Observable {
   private rawByWeekNumber = new Map<number, TimetableEvent[]>();
   /** What the source keeps back as another group's (`TimetableSource.otherEvents`), by week. */
   private rawOthersByWeekNumber = new Map<number, TimetableEvent[]>();
+  // Inputs are replaced, never mutated. Keep derived weeks until one of their inputs changes.
+  private derivedWeeks = new Map<number, { inputs: readonly unknown[]; result: EditedWeek }>();
   private edits: TimetableEdit[];
   private changes: TimetableChange[];
   private splits: ModuleSplit[];
@@ -607,8 +609,20 @@ export class WeekModel extends Observable {
     const named = (events: TimetableEvent[]) => ModuleAbbreviations.apply(ModuleTitles.apply(events, this.titles), this.abbreviations);
     const filtered = new Map<number, TimetableEvent[]>();
     const ghosts = new Map<number, TimetableEvent[]>();
+    let rebuilt = this.derivedWeeks.size !== this.rawByWeekNumber.size;
+    const derived = new Map<number, { inputs: readonly unknown[]; result: EditedWeek }>();
     for (const [number, events] of this.rawByWeekNumber) {
       const weekStart = this.weeks.find((w) => w.number === number)?.firstDay ?? null;
+      const inputs = [events, this.rawOthersByWeekNumber.get(number), weekStart, this.changes,
+        this.splits, this.titles, this.abbreviations, this.edits];
+      const cached = this.derivedWeeks.get(number);
+      if (cached && inputs.every((input, i) => input === cached.inputs[i])) {
+        derived.set(number, cached);
+        filtered.set(number, cached.result.events);
+        ghosts.set(number, cached.result.ghosts);
+        continue;
+      }
+      rebuilt = true;
       const all = named(events);
       const mine = ModuleSplits.apply(TimetableChanges.apply(all, this.changes, this.audience, weekStart), this.splits, this.initial);
       // What the course runs that the rules above took off this student's week, and what
@@ -616,13 +630,17 @@ export class WeekModel extends Observable {
       const kept = new Set(mine.map((e) => e.id));
       const others = [...all.filter((e) => !kept.has(e.id)), ...named(this.rawOthersByWeekNumber.get(number) ?? [])];
       const edited = TimetableEdits.apply(mine, others, this.edits);
+      derived.set(number, { inputs, result: edited });
       filtered.set(number, edited.events);
       ghosts.set(number, edited.ghosts);
     }
+    this.derivedWeeks = derived;
     this.eventsByWeekNumber = filtered;
     this.ghostsByWeekNumber = ghosts;
-    this.loadedModuleKeys = sameList(this.loadedModuleKeys, this.moduleKeys());
-    this.moduleNames = DeadlineRules.moduleNames(ModuleTitles.apply([...this.rawByWeekNumber.values()].flat(), this.titles));
+    if (rebuilt) {
+      this.loadedModuleKeys = sameList(this.loadedModuleKeys, this.moduleKeys());
+      this.moduleNames = DeadlineRules.moduleNames(ModuleTitles.apply([...this.rawByWeekNumber.values()].flat(), this.titles));
+    }
     const week = this.currentWeek;
     const current = week ? filtered.get(week.number) ?? [] : [];
     this.events = current;
