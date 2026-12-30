@@ -53,16 +53,23 @@ describe('Class page', () => {
       const { services } = await setup();
       services.verdicts.verdicts = down;
       services.cancellations.tallies = down;
-      const model = new LectureModel(services, lecture, [], new CancellationStatus(4, 1, 'cancelled', { eventKey: key, state: 'cancelled' }));
+      const model = new LectureModel(services, lecture, [], { current: new CancellationStatus(4, 1, 'cancelled', { eventKey: key, state: 'cancelled' }) });
       await model.load();
       expect(model.status.verdict?.state).toBe('cancelled');
       expect(model.status.reportCount).toBe(4);
       expect(model.statusUnchecked).toBe(true);
     });
 
+    test('a report sent on the page outlives a timetable refresh', async () => {
+      const { services } = await setup();
+      const seen = { current: CancellationStatus.none };
+      await new LectureModel(services, lecture, [], seen).report('cancelled');
+      expect(new LectureModel(services, lecture, [], seen).status.myStance).toBe('cancelled');
+    });
+
     test('a verdict since withdrawn does clear once the server answers', async () => {
       const { services } = await setup();
-      const model = new LectureModel(services, lecture, [], new CancellationStatus(0, 0, null, { eventKey: key, state: 'cancelled' }));
+      const model = new LectureModel(services, lecture, [], { current: new CancellationStatus(0, 0, null, { eventKey: key, state: 'cancelled' }) });
       await model.load();
       expect(model.status.verdict).toBeNull();
       expect(model.statusUnchecked).toBe(false);

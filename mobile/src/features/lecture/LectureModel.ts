@@ -21,6 +21,14 @@ function withoutMyReport(s: CancellationStatus): CancellationStatus {
   );
 }
 
+/**
+ * The status an open page last showed. A timetable refresh gives the page a new model, which
+ * starts from this rather than from how the class stood when the page was opened.
+ */
+export interface SeenStatus {
+  current: CancellationStatus;
+}
+
 /** Everything known about one class: the crowd, any verdict, and the module's deadlines. */
 export class LectureModel extends Observable {
   status = CancellationStatus.none;
@@ -64,10 +72,10 @@ export class LectureModel extends Observable {
   /** A moderator confirms deadlines for everyone; only an admin may edit someone else's. */
   moderation: Moderation;
 
-  constructor(private readonly services: Services, readonly event: TimetableEvent, known: Deadline[] = [], knownStatus: CancellationStatus = CancellationStatus.none) {
+  constructor(private readonly services: Services, readonly event: TimetableEvent, known: Deadline[] = [], private readonly seen: SeenStatus = { current: CancellationStatus.none }) {
     super();
     // As the timetable had it, so a cancelled class opened with no signal still says so.
-    this.status = knownStatus;
+    this.status = seen.current;
     this.reporterID = services.reporter.current;
     this.completed = new CompletedDeadlines(services.prefs);
     this.details = new DetailsEdits(services, {
@@ -81,6 +89,12 @@ export class LectureModel extends Observable {
     this.lecturers = lecturerDirectory.lecturersFor(event);
     // Seeded from the timetable's own copy so the page opens with its banner already drawn.
     this.deadlines = DeadlineRules.upcoming(known.filter((d) => d.moduleKey === this.moduleKey));
+  }
+
+  protected override changed(): void {
+    // A practice report is pretend, so it isn't handed on.
+    this.seen.current = this.beforePractice ?? this.status;
+    super.changed();
   }
 
   get eventKey(): string {

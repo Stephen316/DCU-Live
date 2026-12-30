@@ -17,7 +17,7 @@ import {
 import { CardInset, elevation, moduleTint, Radius, Space, useTheme, withAlpha } from '../../ui/theme';
 import { DeadlineCard } from '../deadlines/DeadlineCard';
 import { DeadlineForm, DeadlineSheet } from '../deadlines/DeadlineRows';
-import { LectureModel } from './LectureModel';
+import { LectureModel, SeenStatus } from './LectureModel';
 import { useTutorial, useTutorialRect, useTutorialTarget } from '../tutorial/Tutorial';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -33,8 +33,8 @@ export function LectureScreen({ event, isClashing, known, knownStatus }: {
   const services = useServices();
   const theme = useTheme();
   // As it was when the page opened: the page keeps its own copy up to date from there.
-  const [openedWith] = useState(knownStatus);
-  const model = useModel(useMemo(() => new LectureModel(services, event, known, openedWith), [services, event, known, openedWith]));
+  const [seen] = useState<SeenStatus>(() => ({ current: knownStatus }));
+  const model = useModel(useMemo(() => new LectureModel(services, event, known, seen), [services, event, known, seen]));
   const [showingForm, setShowingForm] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   // Read from the model each render, so a deadline deleted from its sheet closes the sheet.
