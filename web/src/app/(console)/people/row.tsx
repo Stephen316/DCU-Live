@@ -9,7 +9,7 @@ const joined = new Intl.DateTimeFormat("en-IE", { day: "numeric", month: "short"
 
 export function PersonRow({ person, isMe }: { person: Contributor; isMe: boolean }) {
   const [pending, start] = useTransition();
-  const [action, setAction] = useState<"ban" | "unban" | null>(null);
+  const [action, setAction] = useState<"ban" | "unban" | "role" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const banned = person.banned_until !== null && new Date(person.banned_until) > new Date();
@@ -45,8 +45,8 @@ export function PersonRow({ person, isMe }: { person: Contributor; isMe: boolean
           <>
         {person.role === "trusted" && (
           <>
-            <button disabled={pending} onClick={() => run(() => setRole(person.id, "student"))}>
-              Remove trust
+            <button disabled={pending} onClick={() => { setAction("role"); run(() => setRole(person.id, "student")); }}>
+              {pending && action === "role" ? <><Spinner /> Working</> : "Remove trust"}
             </button>{" "}
           </>
         )}

@@ -26,7 +26,7 @@ export function ReviewRow({
   const satInClass = deadline.kind === "quiz" || deadline.kind === "exam";
 
   function decide(status: "verified" | "rejected") {
-    if (status === "rejected" && !window.confirm(`Reject "${deadline.title}"? It leaves every student's view. This can't be undone.`)) return;
+    if (status === "rejected" && !window.confirm(`Reject "${deadline.title}"? It leaves every student's view until you unblock it on the Deadlines page.`)) return;
     setDecision(status);
     start(async () => {
       const result = await verifyDeadline(deadline.id, status);
