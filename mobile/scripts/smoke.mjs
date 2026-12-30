@@ -4,8 +4,8 @@ import { createServer } from 'node:http';
 import { resolve, sep } from 'node:path';
 import { chromium } from 'playwright-core';
 
-const root = resolve('../build/ci/preview');
-const reports = resolve('../build/ci/screenshots');
+const root = resolve(process.env.PREVIEW_DIR ?? '../build/ci/preview');
+const reports = resolve(process.env.SCREENSHOT_DIR ?? '../build/ci/screenshots');
 await mkdir(reports, { recursive: true });
 
 const types = { js: 'text/javascript', css: 'text/css', html: 'text/html', ttf: 'font/ttf', png: 'image/png', svg: 'image/svg+xml', webmanifest: 'application/manifest+json' };
@@ -28,7 +28,8 @@ try {
   const origin = 'http://127.0.0.1:' + server.address().port;
   for (const [name, width, height] of [['phone', 390, 844], ['desktop', 1440, 900]]) {
     const phone = name === 'phone';
-    const page = await browser.newPage({ viewport: { width, height }, hasTouch: phone, isMobile: phone, colorScheme: phone ? 'dark' : 'light' });
+    const page = await browser.newPage({ timezoneId: 'Europe/Dublin', viewport: { width, height }, hasTouch: phone, isMobile: phone, colorScheme: phone ? 'dark' : 'light' });
+    await page.clock.setFixedTime(new Date('2026-09-23T10:00:00Z'));
     page.setDefaultTimeout(15000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -42,7 +43,10 @@ try {
       await tab(home).waitFor();
       assert.equal(await tab(home).getAttribute('aria-selected'), 'true');
       if (!phone) await page.getByText('Today’s classes', { exact: true }).waitFor();
-      await page.screenshot({ path: reports + '/' + name + '.png' });
+      await page.locator('[data-class-id]').first().waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      await page.screenshot({ animations: 'disabled', path: reports + '/' + name + '.png' });
+      if (process.argv.includes('--capture-only')) continue;
       if (phone) await tab('Deadlines').tap();
       else {
         await tab('Deadlines').hover();
