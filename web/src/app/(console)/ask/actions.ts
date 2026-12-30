@@ -379,7 +379,8 @@ async function readUpload(file: File, scope: Scope, started: number, note: strin
       log);
   }
 
-  if (/\.(csv|tsv)$/i.test(file.name)) {
+  // Without a key only a class list can be read. With one, a table may be a rotation or a schedule.
+  if (!process.env.MISTRAL_API_KEY && /\.(csv|tsv)$/i.test(file.name)) {
     return { ok: false, error: direct.ok ? "The table has no student rows." : direct.error };
   }
   const key = mistralKey();
