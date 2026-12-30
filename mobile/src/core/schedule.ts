@@ -21,10 +21,6 @@ export function gapLabel(gap: DayGap): string {
 /** One line of the day view: a class, or the empty stretch before the next one. */
 export type DaySlot = { kind: 'session'; event: TimetableEvent } | { kind: 'gap'; gap: DayGap };
 
-export function slotID(slot: DaySlot): string {
-  return slot.kind === 'session' ? slot.event.id : `gap-${slot.gap.start.getTime() / 1000}`;
-}
-
 export const DaySchedule = {
   /** Below this, the space between two classes is the walk between rooms, not free time. */
   shortestGapMinutes: 15,

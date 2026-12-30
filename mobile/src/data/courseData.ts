@@ -4,11 +4,11 @@ import {
 } from '../core/profile';
 import { ModuleSplit, splitFromRow } from '../core/splits';
 import { ModuleTitle, ModuleTitles } from '../core/timetableEvent';
-import { rows, ServiceError, SupabaseREST } from './rest';
+import { rows, ServiceError, SupabaseREST, statusMessage } from './rest';
 import { deadlineRefusal } from './stores';
 import { PrefKey, Prefs } from './storage';
 
-const describe = (status: number) => `The server returned ${status}.`;
+const describe = statusMessage;
 
 // MARK: - Class lists
 

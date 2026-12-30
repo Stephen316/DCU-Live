@@ -167,6 +167,24 @@ describe('Adding a deadline from the Deadlines tab', () => {
     expect(model.justAdded).toBe(saved.id);
   });
 
+  test('a lost response after saving recovers the original row and finishes sharing once', async () => {
+    const services = await createServices({ kv: new MemoryKV(), secrets: noSecrets, env: {}, alerts: null });
+    const save = services.deadlines.submit.bind(services.deadlines);
+    const submit = jest.spyOn(services.deadlines, 'submit').mockImplementation(async (deadline) => {
+      await save(deadline);
+      throw new TypeError('Response lost');
+    });
+    const model = new DeadlinesModel(services);
+    await model.load(['CA116']);
+    await model.add({ title: 'Quiz', kind: 'quiz', due: inDays(2), gradeWeight: 0 },
+      { moduleKey: 'CA116', atGroupKey: null, label: 'Revision' });
+    expect(submit).toHaveBeenCalledTimes(1);
+    const id = submit.mock.calls[0][0].id;
+    expect(model.sections.flatMap((s) => s.deadlines)).toEqual([expect.objectContaining({ id, myLabel: 'Revision' })]);
+    expect(model.justAdded).toBe(id);
+    expect(model.errorText).toBeNull();
+  });
+
   test("one that couldn't be shared isn't marked to be brought into view", async () => {
     const services = await createServices({ kv: new MemoryKV(), secrets: noSecrets, env: {}, alerts: null });
     services.deadlines.submit = () => Promise.reject(new Error('offline'));
@@ -278,4 +296,16 @@ describe('A moderator on the Deadlines tab', () => {
     await model.toggleVerified(model.sections[0].deadlines[0]);
     expect(verify).not.toHaveBeenCalled();
   });
+});
+
+test('a deadline that failed to share with no signal is taken off the list, and the message says so', async () => {
+  const services = await createServices({ kv: new MemoryKV(), secrets: noSecrets, env: {}, alerts: null });
+  const model = new DeadlinesModel(services);
+  await model.load(['CA116']);
+  const down = async () => { throw new Error('offline'); };
+  services.deadlines.submit = down;
+  services.deadlines.deadlinesForModules = down;
+  await model.add({ title: 'Ghost', kind: 'assignment', due: inDays(3), gradeWeight: 0 }, { moduleKey: 'CA116', atGroupKey: null, label: '' });
+  expect(model.total).toBe(0);
+  expect(model.errorText).toBe("Couldn't share that deadline.");
 });

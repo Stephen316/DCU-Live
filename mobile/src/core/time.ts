@@ -132,11 +132,6 @@ export function formatWeekdayDayMonthTime(date: Date): string {
   return `${weekdayName(date)} ${date.getDate()} ${monthName(date).slice(0, 3)}, ${formatTime(date)}`;
 }
 
-/** "17 Sep 2026, 14:00" */
-export function formatAbbreviated(date: Date): string {
-  return `${date.getDate()} ${monthName(date).slice(0, 3)} ${date.getFullYear()}, ${formatTime(date)}`;
-}
-
 /** "Thursday 17 September 2026 at 14:00" */
 export function formatComplete(date: Date): string {
   return `${formatWeekdayDayMonth(date)} ${date.getFullYear()} at ${formatTime(date)}`;

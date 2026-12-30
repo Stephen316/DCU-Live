@@ -14,7 +14,14 @@ import { canDelete, canEdit, Moderation, moderationFor } from './Moderation';
  * otherwise a first-hand report reads "0 confirmed".
  */
 export async function shareDeadline(services: Services, deadline: Deadline, reporterID: string): Promise<void> {
-  await services.deadlines.submit(deadline);
+  try {
+    await services.deadlines.submit(deadline);
+  } catch (error) {
+    // The insert can commit before the connection drops. Only the original row
+    // proves success, even if another student posted the same title and date.
+    const saved = await services.deadlines.deadlinesForModule(deadline.moduleKey).catch(() => []);
+    if (!saved.some((row) => row.id === deadline.id)) throw error;
+  }
   await services.deadlines.confirm(deadline.id, reporterID).catch(() => undefined);
 }
 
@@ -225,10 +232,11 @@ export class DeadlinesModel extends Observable {
 
   /**
    * Puts back what went wrong once the reload after it is in. A reload that works clears
-   * the message, which would otherwise wipe it the moment it appeared.
+   * the message, which would otherwise wipe it the moment it appeared, and one that fails
+   * says only that it couldn't load, which isn't what the student just tried.
    */
   private keepError(failure: string | null): void {
-    if (!failure || this.errorText) return;
+    if (!failure) return;
     this.errorText = failure;
     this.changed();
   }
@@ -298,6 +306,9 @@ export class DeadlinesModel extends Observable {
       await shareDeadline(this.services, deadline, this.reporterID);
     } catch (error) {
       this.justAdded = null;
+      // Taken off again, since the reload can't do it with no signal; if it did land, the reload shows it.
+      this.all = this.all.filter((d) => d.id !== deadline.id);
+      this.regroup();
       const failure = errorMessage(error, "Couldn't share that deadline.");
       this.errorText = failure;
       await this.reload();

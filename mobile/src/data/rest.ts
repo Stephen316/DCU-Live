@@ -8,6 +8,18 @@ export class ServiceError extends Error {
   }
 }
 
+/**
+ * What a refused or failed request says to a student. The status itself stays on the
+ * `ServiceError`: a number tells them nothing about what to do next.
+ */
+export function statusMessage(status: number): string {
+  if (status === 401) return "You're signed out. Sign in again to continue.";
+  if (status === 403) return "You don't have permission to do that.";
+  if (status === 429) return 'Too many tries. Wait a moment, then try again.';
+  if (status >= 500) return 'The server is having trouble. Try again in a moment.';
+  return "That didn't go through. Try again.";
+}
+
 /** The message to show for anything thrown, with a fallback for errors that carry none worth showing. */
 export function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof ServiceError) return error.message;
@@ -111,7 +123,7 @@ export class SupabaseREST {
     options: { query?: Query; body?: unknown; prefer?: string; auth?: Auth } = {},
   ): Promise<Response> {
     const token = await this.session.accessToken(this.config);
-    if (!token && options.auth === 'userOnly') throw new ServiceError(401, 'The server returned 401.');
+    if (!token && options.auth === 'userOnly') throw new ServiceError(401, statusMessage(401));
     const headers: Record<string, string> = {
       apikey: this.config.anonKey,
       Authorization: `Bearer ${token ?? this.config.anonKey}`,

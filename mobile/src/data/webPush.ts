@@ -2,7 +2,7 @@ import { Platform } from 'react-native';
 import {
   PushAvailability, pushAvailability, PushKinds, PushKindsRules, PushTargets, PushTargetsRules, sameVapidKey, vapidKeyBytes,
 } from '../core/webPush';
-import { notSignedIn, SupabaseREST } from './rest';
+import { notSignedIn, SupabaseREST, statusMessage } from './rest';
 import { PrefKey, Prefs } from './storage';
 import { WebUpdate, webAppRoot } from './webUpdate';
 
@@ -26,7 +26,7 @@ export class SupabasePushSubscriptionStore implements PushSubscriptionStore {
 
   async save(s: SavedPushSubscription): Promise<void> {
     if (!this.rest.session.userID) throw notSignedIn();
-    await this.rest.json('POST', '/rest/v1/rpc/save_push_subscription', (status) => `The server returned ${status}.`, {
+    await this.rest.json('POST', '/rest/v1/rpc/save_push_subscription', statusMessage, {
       body: {
         p_endpoint: s.endpoint, p_p256dh: s.p256dh, p_auth: s.auth,
         p_event_keys: s.targets.eventKeys, p_module_keys: s.targets.moduleKeys, p_module_names: s.targets.moduleNames,
@@ -39,7 +39,7 @@ export class SupabasePushSubscriptionStore implements PushSubscriptionStore {
 
   async delete(endpoint: string): Promise<void> {
     if (!this.rest.session.userID) throw notSignedIn();
-    await this.rest.json('POST', '/rest/v1/rpc/delete_push_subscription', (status) => `The server returned ${status}.`, {
+    await this.rest.json('POST', '/rest/v1/rpc/delete_push_subscription', statusMessage, {
       body: { p_endpoint: endpoint },
     });
   }

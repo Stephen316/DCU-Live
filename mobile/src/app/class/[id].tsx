@@ -1,5 +1,6 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { LectureScreen } from '../../features/lecture/LectureScreen';
+import { CancellationRules } from '../../core/cancellation';
 import { useModel } from '../../state/hooks';
 import { useWeekModel } from '../../state/root';
 import { useDesktopRail } from '../../ui/floatingBar';
@@ -35,7 +36,7 @@ export default function ClassRoute() {
     <>
       <Stack.Screen options={{ ...header, title: event.activity.moduleCode ?? 'Class' }} />
       {/* The same stores and the deadlines already in hand, so the page opens with content. */}
-      <LectureScreen event={event} isClashing={model.clashingIDs.has(event.id)} known={model.deadlines} />
+      <LectureScreen key={CancellationRules.eventKey(event)} event={event} isClashing={model.clashingIDs.has(event.id)} known={model.deadlines} knownStatus={model.status(event)} />
     </>
   );
 }
