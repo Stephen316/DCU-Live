@@ -1,5 +1,6 @@
 import { CalendarExport } from '../src/core/calendarExport';
 import { ClassAlerts } from '../src/core/classAlerts';
+import { EventMapper } from '../src/data/dcuApi';
 import { at, event } from './helpers';
 
 describe('Export to Calendar', () => {
@@ -15,6 +16,21 @@ describe('Export to Calendar', () => {
   });
   const unfolded = (ics: string) => ics.replace(/\r\n /g, '');
   const vevents = (ics: string) => unfolded(ics).split('BEGIN:VEVENT').slice(1);
+
+  test('a room change keeps the file UID and advances its revision even without a DCU ID', () => {
+    const file = (Location: string, when: Date) => {
+      const row = EventMapper.event({ Name: 'EEG1006[1]OC/L1/01', Location,
+        StartDateTime: lecture.start.toISOString(), EndDateTime: lecture.end.toISOString() });
+      return vevents(CalendarExport.ics([row!], ClassAlerts.defaults, when))[0];
+    };
+    const first = file('GLA.HG20', now);
+    const second = file('GLA.S205', new Date(now.getTime() + 60000));
+    expect(second.match(/UID:.+/)?.[0]).toBe(first.match(/UID:.+/)?.[0]);
+    expect(Number(second.match(/SEQUENCE:(\d+)/)?.[1])).toBeGreaterThan(Number(first.match(/SEQUENCE:(\d+)/)?.[1]));
+    expect(second).toContain('LOCATION:Stokes');
+    expect(second).toContain('Room 205');
+    expect(second.match(/LOCATION:.+/)?.[0]).not.toBe(first.match(/LOCATION:.+/)?.[0]);
+  });
 
   test('one event per class, soonest first, in UTC, titled as the day view titles it', () => {
     const ics = CalendarExport.ics([online, lecture, lecture], ClassAlerts.defaults, now);

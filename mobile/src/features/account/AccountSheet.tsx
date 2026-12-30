@@ -44,6 +44,10 @@ export function AccountSheet({ visible, onClose, inline = false, top, section }:
   const [unhiding, setUnhiding] = useState(false);
   const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  // Journal was local to this installation and account. Never include preview
+  // entries or another user's tasks, or publish them as shared deadlines.
+  const journal = user ? services.prefs.getJSON<unknown>('journalEntries:' + user.id, []) : [];
+  const [journalResult, setJournalResult] = useState('');
   const [copied, setCopied] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -193,6 +197,15 @@ export function AccountSheet({ visible, onClose, inline = false, top, section }:
 
         </> : null}
         {section !== 'settings' ? <>
+        {Array.isArray(journal) && journal.length > 0 ? (
+          <Section header="Previous Journal" footer={journalResult || 'Copy your private tasks from this device as JSON, then paste them into a document to keep a copy.'}>
+            <ActionRow icon="copy" title={`Copy Journal tasks (${journal.length})`} onPress={() => {
+              void Clipboard.setStringAsync(JSON.stringify(journal, null, 2))
+                .then((ok) => setJournalResult(ok ? 'Copied to clipboard.' : 'Could not copy. Try again.'))
+                .catch(() => setJournalResult('Could not copy. Try again.'));
+            }} />
+          </Section>
+        ) : null}
         <Section header="Account access">
           <ActionRow
             title="Sign out"

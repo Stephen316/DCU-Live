@@ -3,7 +3,6 @@ import {
   CategoryType, eventTypeFromAPI, TeachingWeek, TimetableCategory, TimetableEvent, WeekCalendar,
 } from '../core/timetableEvent';
 import { isoSeconds, parseISO, DAY } from '../core/time';
-import { uuid } from '../core/uuid';
 import { buildQuery, userFacing } from './rest';
 import { PrefKey, Prefs } from './storage';
 
@@ -81,7 +80,8 @@ export const EventMapper = {
     const moduleName = nonEmpty(extras.get('Module Name'));
     const staff = nonEmpty(extras.get('Staff Member'));
     return {
-      id: dto.Identity ?? uuid(),
+      // Room changes must not mint another calendar event if DCU omits Identity.
+      id: dto.Identity || `activity-${encodeURIComponent(dto.Name ?? moduleName ?? '')}-${start.getTime()}`,
       start,
       end,
       type: eventTypeFromAPI(dto.EventType),

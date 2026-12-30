@@ -69,6 +69,8 @@ export const CalendarExport = {
         'BEGIN:VEVENT',
         `UID:${text(entry.uid)}`,
         `DTSTAMP:${utc(now)}`,
+        `LAST-MODIFIED:${utc(now)}`,
+        `SEQUENCE:${Math.floor(now.getTime() / 1000)}`,
         `DTSTART:${utc(entry.start)}`,
         `DTEND:${utc(entry.end)}`,
         `SUMMARY:${text(entry.title)}`,

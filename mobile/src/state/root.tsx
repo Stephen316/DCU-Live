@@ -4,7 +4,7 @@ import { cohortForCourseKey, decodeProfile, StudentProfile, TimetableAudience } 
 import { localDateString } from '../core/time';
 import { categoryCode, TimetableCategory } from '../core/timetableEvent';
 import {
-  AllocationRefresh, LabRotationRefresh, ModuleSplitRefresh, ModuleTitleRefresh, SubgroupQuestion, TimetableChangeRefresh,
+  AllocationRefresh, LabRotationRefresh, ModuleSplitRefresh, ModuleTitleRefresh, SubgroupQuestion,
 } from '../data/courseData';
 import { ModuleAbbreviationRefresh } from '../data/abbreviations';
 import { TimetableSource } from '../data/dcuApi';
@@ -239,10 +239,6 @@ export function RootProvider({ children }: { children: ReactNode }) {
       const course = savedProfile
         ? TimetableAudience.forProfile(savedProfile).courseKey
         : picked ? TimetableAudience.forProgramme(categoryCode(picked))?.courseKey : undefined;
-      if (course && services.timetableChanges && (await TimetableChangeRefresh.run(course, services.timetableChanges, services.changeCache))) {
-        services.events.emit('timetableChangesChanged');
-      }
-
       // By module, not course: they reach anyone whose timetable has the module.
       if (services.moduleSplits && (await ModuleSplitRefresh.run(services.moduleSplits, services.splitCache))) {
         services.events.emit('moduleSplitsChanged');

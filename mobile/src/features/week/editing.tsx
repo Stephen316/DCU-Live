@@ -153,8 +153,8 @@ export function AddClassCard({ visible, weekStart, modules, shareCourse, onSetOw
   const [code, setCode] = useState<string | null>(null);
   const [own, setOwn] = useState<OwnForm>(() => blankOwnForm(weekStart));
   const [pickingModule, setPickingModule] = useState(false);
-  // On by default: a class DCU's timetable has wrong is most often wrong for the whole course.
-  const [shared, setShared] = useState(true);
+  // Sharing requires a fresh opt-in for each class.
+  const [shared, setShared] = useState(false);
   const moduleButton = useRef<View>(null);
   // iOS ignores a modal presented while another is still animating away, so the next card
   // waits for this one to finish going, with a fallback in case that never comes.
@@ -170,7 +170,7 @@ export function AddClassCard({ visible, weekStart, modules, shareCourse, onSetOw
   const close = () => {
     setCode(null);
     setPickingModule(false);
-    setShared(true);
+    setShared(false);
     setOwn(blankOwnForm(weekStart));
     onClose();
   };

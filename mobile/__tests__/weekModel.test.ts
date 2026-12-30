@@ -61,6 +61,65 @@ describe('Week model', () => {
     expect(m.loadedModuleKeys).toEqual(['EEG1001', 'EEG1004']);
   });
 
+  test('reopening updates rooms, retains a cancellation through an outage and clears it on recovery', async () => {
+    jest.useFakeTimers({ now: at(2026, 9, 23, 8), doNotFake: ['setTimeout', 'setImmediate', 'nextTick', 'queueMicrotask'] });
+    const data = [lectureWed];
+    const { services, source, model } = await setup(data);
+    const m = model();
+    await m.start();
+    data[0] = { ...lectureWed, locations: ['GLA.S205'] };
+    await m.reopen();
+    expect(m.events[0].locations).toEqual(['GLA.S205']);
+    const eventKey = CancellationRules.eventKey(lectureWed);
+    services.verdicts.verdicts = async () => [{ eventKey, state: 'cancelled' }];
+    await m.reopen();
+    expect(m.status(lectureWed).isFlagged).toBe(true);
+    const last = m.lastSynced;
+    jest.setSystemTime(at(2026, 9, 23, 9));
+    const fetch = source.events.bind(source);
+    services.verdicts.verdicts = async () => { throw new Error('offline'); };
+    source.events = async () => { throw new Error('offline'); };
+    await m.reopen();
+    expect(m.stale).toBe(true);
+    expect(m.lastSynced).toEqual(last);
+    const cold = model();
+    await cold.start();
+    expect(cold.stale).toBe(true);
+    expect(cold.status(lectureWed).isFlagged).toBe(true);
+    expect(m.status(lectureWed).isFlagged).toBe(true);
+    source.events = fetch;
+    services.verdicts.verdicts = async () => [];
+    await m.reopen();
+    expect(m.stale).toBe(false);
+    expect(m.lastSynced).toEqual(new Date());
+    expect(m.status(lectureWed).isFlagged).toBe(false);
+  });
+
+  test('export waits for the calendar even when opened before the timetable', async () => {
+    jest.useFakeTimers({ now: at(2026, 9, 23, 8), doNotFake: ['setTimeout', 'setImmediate', 'nextTick', 'queueMicrotask'] });
+    const { model } = await setup([lectureWed]);
+    const m = model();
+    expect(m.cachedRemainingEvents()).toBeNull();
+    const starting = m.start();
+    expect((await m.remainingEvents()).map((e) => e.id)).toEqual(['lec']);
+    await starting;
+  });
+
+  test('a later week is checked for a new room and cancellations on each export', async () => {
+    jest.useFakeTimers({ now: at(2026, 9, 23, 8), doNotFake: ['setTimeout', 'setImmediate', 'nextTick', 'queueMicrotask'] });
+    const { services, model } = await setup([lectureWed, nextWeek]);
+    const m = model();
+    await m.start();
+    const eventKey = CancellationRules.eventKey(nextWeek);
+    const before = await m.exportEvents();
+    services.verdicts.verdicts = async () => [{ eventKey, state: 'moved', roomOverride: 'S205' }];
+    const after = await m.exportEvents();
+    expect(after.map((e) => e.id)).toEqual(before.map((e) => e.id));
+    expect(after[1].locations).toEqual(['S205']);
+    services.verdicts.verdicts = async () => [{ eventKey, state: 'cancelled' }];
+    expect((await m.exportEvents()).map((e) => e.id)).toEqual(['lec']);
+  });
+
   test('Friday evening opens on Monday of the next week', async () => {
     jest.useFakeTimers({ now: at(2026, 9, 25, 19), doNotFake: ['setTimeout', 'setImmediate', 'nextTick', 'queueMicrotask'] });
     const { model } = await setup([lectureWed, nextWeek]);
@@ -218,6 +277,8 @@ describe('Week model', () => {
       await m.start();
       await settle();
       expect(m.events.map((e) => e.id)).toEqual(shown);
+      expect(m.stale).toBe(true);
+      expect(m.lastSynced).toEqual(shown.length ? new Date() : undefined);
     }
   });
 });
@@ -235,5 +296,45 @@ describe('Campus labels', () => {
     await m.start();
     await settle();
     expect(m.campusName).toBe(expected);
+  });
+});
+
+describe('Refreshing a saved week', () => {
+  const lecture = event('EEG1001[1]OC/L1/01', at(2026, 9, 23, 9), at(2026, 9, 23, 11), { id: 'lec' });
+  beforeEach(() => jest.useFakeTimers({ now: at(2026, 9, 23, 8), doNotFake: ['setTimeout', 'setImmediate', 'nextTick', 'queueMicrotask'] }));
+
+  test('never warns while a launch or reopen is going well, and does once one fails', async () => {
+    const { source, model } = await setup([lecture]);
+    const first = model();
+    await first.start();
+    await settle();
+    first.dispose();
+
+    const m = model();
+    const warned: boolean[] = [];
+    m.subscribe(() => warned.push(m.stale));
+    await m.start();
+    await m.reopen();
+    await settle();
+    expect(warned).not.toContain(true);
+
+    source.events = async () => { throw new Error('offline'); };
+    await m.reopen();
+    expect(m.stale).toBe(true);
+    m.dispose();
+  });
+
+  test('an edit outdates a prepared export, and preparing one does not', async () => {
+    const { model } = await setup([lecture]);
+    const m = model();
+    await m.start();
+    await settle();
+    const before = m.exportRevision;
+    await m.exportEvents();
+    expect(m.exportRevision).toBe(before);
+    m.edit('remove', 'once', lecture);
+    expect(m.exportRevision).toBeGreaterThan(before);
+    expect(await m.exportEvents()).toEqual([]);
+    m.dispose();
   });
 });
