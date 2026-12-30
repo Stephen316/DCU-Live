@@ -1,0 +1,17 @@
+{
+  "ci": {
+    "collect": {
+      "staticDistDir": "../../build/ci/preview",
+      "url": ["http://localhost/"],
+      "numberOfRuns": 3,
+      "settings": { "onlyCategories": ["performance", "accessibility"] }
+    },
+    "assert": {
+      "assertions": {
+        "categories:performance": ["error", { "minScore": 0.75, "aggregationMethod": "median" }],
+        "categories:accessibility": ["error", { "minScore": 0.90, "aggregationMethod": "median" }],
+        "cumulative-layout-shift": ["error", { "maxNumericValue": 0.1, "aggregationMethod": "median" }]
+      }
+    }
+  }
+}

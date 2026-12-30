@@ -6,11 +6,13 @@ on:
     paths:
       - "mobile/**"
       - "scripts/ci.sh"
+      - "scripts/quality/**"
       - ".github/workflows/mobile.yml"
   pull_request:
     paths:
       - "mobile/**"
       - "scripts/ci.sh"
+      - "scripts/quality/**"
       - ".github/workflows/mobile.yml"
   workflow_dispatch:
 
@@ -49,6 +51,51 @@ jobs:
         working-directory: mobile
       - run: npm run ${{ matrix.script }}
         working-directory: mobile
+      - name: Install browser audit tools
+        if: matrix.script == 'ci:browser'
+        working-directory: scripts/quality
+        run: npm ci --ignore-scripts
+      - name: Audit the fixture in Lighthouse
+        if: matrix.script == 'ci:browser'
+        working-directory: scripts/quality
+        run: |
+          node_modules/.bin/lhci collect
+          node_modules/.bin/lhci assert
+      - name: Save Lighthouse reports
+        if: always() && matrix.script == 'ci:browser'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighthouse
+          path: scripts/quality/.lighthouseci/*.html
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Check out the pull request base
+        if: matrix.script == 'ci:browser' && github.event_name == 'pull_request'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: build/ci/base
+          persist-credentials: false
+      - name: Build the same fixture from the base branch
+        if: matrix.script == 'ci:browser' && github.event_name == 'pull_request'
+        working-directory: build/ci/base/mobile
+        env:
+          EXPO_OFFLINE: '1'
+          EXPO_NO_DOTENV: '1'
+          EXPO_PUBLIC_PREVIEW: '1'
+        run: |
+          npm ci
+          node_modules/.bin/expo export --clear -p web --output-dir ../../base-preview
+      - name: Compare phone and desktop screenshots
+        if: matrix.script == 'ci:browser' && github.event_name == 'pull_request'
+        working-directory: mobile
+        env:
+          PREVIEW_DIR: ../build/ci/base-preview
+          SCREENSHOT_DIR: ../build/ci/screenshots/base
+        run: |
+          node scripts/smoke.mjs --capture-only
+          node ../scripts/quality/compare.mjs
       - name: Save browser screenshots on failure
         if: failure() && matrix.script == 'ci:browser'
         uses: actions/upload-artifact@v4

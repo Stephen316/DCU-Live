@@ -180,7 +180,7 @@ edit them by hand.
 
 ## CI
 
-`scripts/ci.sh` runs exactly what GitHub Actions runs, so run it before pushing:
+`scripts/ci.sh` runs the core GitHub Actions checks, so run it before pushing:
 
 ```bash
 scripts/ci.sh          # both
@@ -195,6 +195,15 @@ From `mobile/`, rerun one with `npm run ci:check`, `npm run ci:bundle` or `npm r
 The browser check uses installed Google Chrome and sample data. It opens phone and
 desktop layouts, navigates to Deadlines and Account, then reloads offline. On
 failure, look in `build/ci/screenshots/` or the GitHub Actions artifacts.
+
+GitHub Actions also audits the preview three times with Lighthouse. Median performance
+must reach 75 and accessibility 90, with layout shift at most 0.1. After the browser
+check, run `npm ci --ignore-scripts && npx lhci collect && npx lhci assert` from
+`scripts/quality/` to reproduce the audit. Reports stay in Actions for seven days.
+
+For pull requests, Chrome captures the base and proposed home screens at the same
+Dublin time. If more than 0.5% of pixels change on either screen, inspect the base,
+proposed and difference images in the chrome-screenshots artifact.
 
 The production export and Pages deployment check startup JavaScript (500 KB
 gzipped across scripts in the HTML) and bundled fonts (40 KB total). Check for
