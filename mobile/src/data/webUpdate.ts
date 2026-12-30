@@ -36,9 +36,9 @@ export function holdWebUpdate(): () => void {
   };
 }
 
-/** A visible field or dialog may hold unfinished work, focused or not. */
+/** A visible field or dialog may hold unfinished work, focused or not. Tick-boxes save as they're tapped. */
 function formOpen(): boolean {
-  return [...document.querySelectorAll('input, textarea, [contenteditable="true"], [aria-modal="true"]')]
+  return [...document.querySelectorAll('input:not([type="checkbox"]), textarea, [contenteditable="true"], dialog[open], [aria-modal="true"]')]
     .some((element) => element.getClientRects().length > 0);
 }
 
