@@ -29,13 +29,10 @@ or visit our **[landing page](https://dculive.ie) for more information.**
 
 ### Mac install
 
-**[Download DCU Live for Mac](https://github.com/Stephen316/DCU-Timetables/releases/latest/download/DCU-Timetable-mac.zip)**
-(macOS 14 or later), then:
+There's nothing to download. On macOS Sonoma or later:
 
-1. Open the download and drag **DCU Live** into Applications.
-2. Open it. The first time, macOS says it can't check the app: click **Done**.
-3. Go to **System Settings → Privacy & Security** and click **Open Anyway**. You only do this
-   once.
+1. Open **[DCU Live](https://app.dculive.ie/)** in **Safari**.
+2. Choose **File → Add to Dock**, then click **Add**. Open it from your Dock next time.
 
 ### Windows install
 
